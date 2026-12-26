@@ -20,8 +20,7 @@ Status: **Entwurf, wartet auf Freigabe**
 - Zählweise: „10. SSW“ = 9+0 bis 9+6.
 - Das Untersuchungsprogramm ist bis zum 5. Geburtstag vorbefüllt, je mit Zeitfenster und
   Kennzeichen „relevant fürs Kinderbetreuungsgeld“ oder „empfohlen“.
-- Die Fristen werden erst nach Abgleich mit den amtlichen Seiten eingetragen, jeweils mit Quelle
-  und Prüfdatum.
+- Datenbasis mit Quellen und Prüfdatum: [UNTERSUCHUNGEN.md](UNTERSUCHUNGEN.md).
 - Status: offen → vereinbart → durchgeführt → bestätigt → an die Kasse geschickt.
 - Optionale Vorlagen: Ersttrimester-Screening/Combined Test, NIPT, Präeklampsie-Screening,
   Organscreening, Zuckertest, B-Streptokokken. Eigene Untersuchungen sind möglich.
@@ -47,6 +46,7 @@ Status: **Entwurf, wartet auf Freigabe**
 ## 5. Dropbox und Dateien
 
 - Zugriffstyp „App-Ordner“: Die App sieht nur ihren eigenen Ordner.
+- Anmeldung per OAuth mit PKCE, ohne App-Secret. [Einrichtung](DROPBOX-EINRICHTEN.md)
 - **Keine zusätzliche Verschlüsselung.** Wer Zugang zum Dropbox-Konto hat, kann die Dateien lesen.
 - Das zweite Handy wird per QR-Code verbunden. Der Code enthält den Zugang zum App-Ordner: Er wird
   nur kurz angezeigt, lässt sich nicht als Screenshot speichern und darf nicht weitergegeben werden.
