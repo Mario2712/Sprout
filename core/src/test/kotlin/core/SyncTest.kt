@@ -66,10 +66,45 @@ class SyncTest {
     }
 
     @Test fun `QR-Code nur fuer dieselbe Variante`() {
-        val c = Pairing.encode("key", "tok:en")
-        assertEquals("tok:en", Pairing.decode(c, "key"))
+        val access = Pairing.Access("tok:en", "/Beispiel/Größe & Mehr")
+        val c = Pairing.encode("key", access)
+        assertEquals(access, Pairing.decode(c, "key"))
+        assertEquals("", Pairing.decode(Pairing.encode("key", Pairing.Access("t", "")), "key")!!.folder)
         assertNull(Pairing.decode(c, "andere"))
         assertNull(Pairing.decode("https://example.com", "key"))
+    }
+
+    @Test fun `Ordnereingaben werden vereinheitlicht`() {
+        for (s in listOf("Eltern/Größe", "/Eltern/Größe/", " Eltern / Größe ", "Eltern\\Größe")) assertEquals("/Eltern/Größe", dropboxFolder(s))
+        assertEquals("", dropboxFolder(" / "))
+    }
+
+    @Test fun `eigener Ordner mit Umlaut wird benutzt, aber nie angelegt`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var exists = false; val args = mutableListOf<String>(); var checked = ""
+        server.createContext("/") { x ->
+            val body = x.requestBody.readBytes().decodeToString()
+            fun reply(code: Int, t: String) { x.sendResponseHeaders(code, t.length.toLong()); x.responseBody.use { it.write(t.toByteArray()) } }
+            x.requestHeaders.getFirst("Dropbox-API-Arg")?.let { args += it }
+            when (x.requestURI.path) {
+                "/oauth2/token" -> reply(200, """{"access_token":"t"}""")
+                "/2/files/get_metadata" -> { checked = body; if (exists) reply(200, """{".tag":"folder"}""") else reply(409, """{"error_summary":"path/not_found/"}""") }
+                "/2/files/upload" -> reply(200, "{}")
+                else -> reply(409, """{"error_summary":"path/not_found/"}""")
+            }
+        }
+        server.start()
+        try {
+            val h = "http://127.0.0.1:${server.address.port}"
+            val sync = Sync(DropboxClient("k", "r", "/Eltern/Größe", h, h), "/x.json") { 10 }
+            assertFailsWith<FolderMissingException> { sync.run(edit(Store(), "a", "A")) }
+            assertTrue("/Eltern/Größe" in checked)
+            exists = true
+            sync.run(edit(Store(), "a", "A"))
+            assertTrue(args.last().contains("/Eltern/Gr\\u00f6\\u00dfe/x.json") && args.all { a -> a.all { it.code < 127 } }, args.last())
+        } finally {
+            server.stop(0)
+        }
     }
 
     @Test fun `PKCE nach RFC 7636`() {
@@ -104,7 +139,7 @@ class SyncTest {
         server.start()
         try {
             val h = "http://127.0.0.1:${server.address.port}"
-            val c = DropboxClient("key", "ref+resh", h, h)
+            val c = DropboxClient("key", "ref+resh", "", h, h)
             assertNull(c.download("/x"))
             assertTrue("refresh_token=ref%2Bresh" in tokenBody && "client_id=key" in tokenBody && "secret" !in tokenBody)
             assertTrue(c.upload("/x", "hallo".toByteArray(), null))

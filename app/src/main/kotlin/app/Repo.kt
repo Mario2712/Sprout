@@ -73,7 +73,7 @@ class Repo(private val context: Context) {
         val token = prefs.refreshToken ?: return emptyList()
         try {
             val before = _store.value
-            val merged = Sync(DropboxClient(BuildConfig.DROPBOX_APP_KEY, token)).run(before)
+            val merged = Sync(DropboxClient(BuildConfig.DROPBOX_APP_KEY, token, prefs.folder), REMOTE_FILE).run(before)
             // Inzwischen kann hier weitergetippt worden sein, daher nochmals zusammenführen.
             val after = change { Merge.stores(it, merged) }
             ReminderScheduler.run(context)
@@ -82,11 +82,16 @@ class Repo(private val context: Context) {
             Merge.changedByOthers(before, after, prefs.author)
         } catch (e: Exception) {
             syncError.value = when (e) {
-                is DropboxAuthException, is NewerDataException -> e.message.orEmpty()
+                is DropboxAuthException, is NewerDataException, is FolderMissingException -> e.message.orEmpty()
                 else -> "Noch nicht synchronisiert. Wird automatisch wiederholt."
             }
             throw e
         }
+    }
+
+    private companion object {
+        // Eigener Dateiname, damit Tests im selben Ordner nie die echten Daten berühren.
+        val REMOTE_FILE = if (BuildConfig.DEBUG) "/sprout-debug.json" else "/sprout.json"
     }
 }
 
@@ -107,6 +112,11 @@ class Prefs(context: Context) {
         get() = p.getString("token", null)?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
         // Sofort auf die Platte: Geht der Zugang verloren, muss das Handy neu verbunden werden.
         set(v) = p.edit(commit = true) { if (v == null) remove("token") else putString("token", Crypto.encrypt(v)) }
+
+    /** Ordner in der Dropbox, leer = Hauptverzeichnis bzw. App-Ordner */
+    var folder: String
+        get() = p.getString("folder", "").orEmpty()
+        set(v) = p.edit(commit = true) { putString("folder", dropboxFolder(v)) }
 
     var lastSync: Long
         get() = p.getLong("lastSync", 0)

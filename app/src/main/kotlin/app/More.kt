@@ -68,12 +68,13 @@ private fun ScanButton(enabled: Boolean, before: () -> Unit = {}) {
     var message by remember { mutableStateOf("") }
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
         val text = result.contents ?: return@rememberLauncherForActivityResult
-        val token = Pairing.decode(text, BuildConfig.DROPBOX_APP_KEY)
-        if (token == null) {
-            message = "Dieser Code passt nicht. Beide Handys brauchen dieselbe App-Variante."
+        val access = Pairing.decode(text, BuildConfig.DROPBOX_APP_KEY)
+        if (access == null) {
+            message = "Dieser Code passt nicht. Beide Handys brauchen dieselbe App in der neuesten Version."
         } else {
+            repo.prefs.folder = access.folder
+            repo.prefs.refreshToken = access.refreshToken
             before()
-            repo.prefs.refreshToken = token
             message = "Verbunden. Daten werden geladen …"
             scope.launch {
                 message = withContext(Dispatchers.IO) { runCatching { repo.sync() } }
@@ -181,6 +182,7 @@ private fun DropboxSection() {
     var code by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var folder by rememberSaveable { mutableStateOf(repo.prefs.folder) }
     var qr by remember { mutableStateOf(false) }
 
     fun background(ok: String, f: () -> Unit) {
@@ -197,10 +199,15 @@ private fun DropboxSection() {
             Text("In dieser App-Version ist noch keine Dropbox-App hinterlegt.", Modifier.testTag("no-dropbox"))
             return@Column
         }
+        OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth().testTag("folder"), label = { Text("Ordner in der Dropbox") },
+            supportingText = { Text("Muss schon existieren, z. B. Familie/Baby. Leer lassen, wenn die Dropbox-App nur ihren eigenen App-Ordner sieht.") })
         if (connected) {
+            if (dropboxFolder(folder) != repo.prefs.folder) {
+                Button({ background("Ordner übernommen. Das zweite Handy bitte neu verbinden.") { repo.prefs.folder = folder; repo.sync() } }, enabled = !busy) { Text("Ordner übernehmen") }
+            }
             Text(if (repo.prefs.lastSync == 0L) "Verbunden" else "Verbunden · zuletzt synchronisiert ${repo.prefs.lastSync.asLocal().let { "${it.toLocalDate().de()} %02d:%02d".format(it.hour, it.minute) }}")
             Button({ background("Synchronisiert.") { repo.sync() } }, enabled = !busy) { Text("Jetzt synchronisieren") }
-            OutlinedButton({ qr = true }) { Text("Zweites Handy verbinden") }
+            OutlinedButton({ qr = true }, enabled = dropboxFolder(folder) == repo.prefs.folder) { Text("Zweites Handy verbinden") }
             TextButton({ repo.prefs.refreshToken = null; connected = false; message = "" }) { Text("Auf diesem Handy trennen") }
         } else {
             Button({
@@ -212,35 +219,36 @@ private fun DropboxSection() {
                 OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("2. Code von Dropbox einfügen") }, singleLine = true)
                 Button({
                     background("Verbunden.") {
+                        repo.prefs.folder = folder
                         repo.prefs.refreshToken = DropboxClient.exchangeCode(BuildConfig.DROPBOX_APP_KEY, code, Pkce(verifier))
                         repo.sync()
                     }
                     code = ""
                 }, enabled = code.isNotBlank() && !busy) { Text("Verbinden") }
             }
-            ScanButton(!busy) { connected = true }
+            ScanButton(!busy) { connected = true; folder = repo.prefs.folder }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotEmpty()) Text(message)
     }
-    if (qr) PairingDialog(repo.prefs.refreshToken.orEmpty()) { qr = false }
+    if (qr) PairingDialog(Pairing.Access(repo.prefs.refreshToken.orEmpty(), repo.prefs.folder)) { qr = false }
 }
 
 /** Der Code enthält den Dropbox-Zugang: kein Screenshot, schließt nach einer Minute. */
 @Composable
-private fun PairingDialog(token: String, close: () -> Unit) {
+private fun PairingDialog(access: Pairing.Access, close: () -> Unit) {
     val window = LocalActivity.current?.window
     DisposableEffect(Unit) {
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
     LaunchedEffect(Unit) { delay(60_000); close() }
-    val image = remember(token) { qrCode(Pairing.encode(BuildConfig.DROPBOX_APP_KEY, token)).asImageBitmap() }
+    val image = remember(access) { qrCode(Pairing.encode(BuildConfig.DROPBOX_APP_KEY, access)).asImageBitmap() }
     AlertDialog(
         close, confirmButton = { TextButton(close) { Text("Fertig") } }, title = { Text("Zweites Handy verbinden") },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Diesen Code nur mit dem zweiten Handy scannen. Er öffnet den Sprout-Ordner in deiner Dropbox.")
+                Text("Diesen Code nur mit dem zweiten Handy scannen. Er enthält den Zugang zu deiner Dropbox.")
                 Image(image, "QR-Code", Modifier.fillMaxWidth().aspectRatio(1f).padding(top = 12.dp))
             }
         },

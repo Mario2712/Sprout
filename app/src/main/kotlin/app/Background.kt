@@ -131,6 +131,8 @@ class SyncWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
         Result.success()
     } catch (_: DropboxAuthException) {
         Result.failure()
+    } catch (_: FolderMissingException) {
+        Result.failure()
     } catch (_: NewerDataException) {
         Result.failure()
     } catch (_: Exception) {

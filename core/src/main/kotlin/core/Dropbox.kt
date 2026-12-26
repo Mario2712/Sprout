@@ -17,6 +17,13 @@ import java.util.Base64
 /** Zugang wurde widerrufen: Das Handy muss neu verbunden werden. */
 class DropboxAuthException(message: String) : IOException(message)
 
+/** Der eingestellte Ordner fehlt. Er wird nie automatisch angelegt, sonst liefen beide Handys bei Tippfehlern auseinander. */
+class FolderMissingException(folder: String) : IOException("Der Dropbox-Ordner „$folder“ wurde nicht gefunden. Bitte unter „Mehr“ prüfen.")
+
+/** „Eltern/Baby/“ wird zu „/Eltern/Baby“, leer bleibt leer (Hauptverzeichnis bzw. App-Ordner). */
+fun dropboxFolder(input: String): String =
+    input.split('/', '\\').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("") { "/$it" }
+
 data class RemoteFile(val bytes: ByteArray, val rev: String)
 
 interface RemoteStore {
@@ -48,20 +55,28 @@ class Pkce(val verifier: String = randomVerifier()) {
 
 /** Inhalt des QR-Codes für das zweite Handy. */
 object Pairing {
-    private const val PREFIX = "SPROUT1"
+    private const val PREFIX = "SPROUT2"
 
-    fun encode(appKey: String, refreshToken: String) = "$PREFIX:$appKey:$refreshToken"
+    data class Access(val refreshToken: String, val folder: String)
 
-    /** Refresh-Token, falls der Code zur selben App-Variante gehört. */
-    fun decode(text: String, appKey: String): String? {
-        val parts = text.trim().split(":", limit = 3)
-        return parts.takeIf { it.size == 3 && it[0] == PREFIX && it[1] == appKey }?.get(2)?.takeIf { it.isNotBlank() }
+    fun encode(appKey: String, access: Access): String {
+        val folder = Base64.getUrlEncoder().withoutPadding().encodeToString(access.folder.toByteArray())
+        return "$PREFIX:$appKey:$folder:${access.refreshToken}"
+    }
+
+    /** Zugang samt Ordner, falls der Code zur selben App-Variante gehört. */
+    fun decode(text: String, appKey: String): Access? {
+        val p = text.trim().split(":", limit = 4)
+        if (p.size != 4 || p[0] != PREFIX || p[1] != appKey || p[3].isBlank()) return null
+        val folder = runCatching { Base64.getUrlDecoder().decode(p[2]).decodeToString() }.getOrNull() ?: return null
+        return Access(p[3], dropboxFolder(folder))
     }
 }
 
 class DropboxClient(
     private val appKey: String,
     private val refreshToken: String,
+    private val folder: String = "",
     private val apiHost: String = "https://api.dropboxapi.com",
     private val contentHost: String = "https://content.dropboxapi.com",
 ) : RemoteStore {
@@ -69,7 +84,7 @@ class DropboxClient(
 
     override fun download(path: String): RemoteFile? = authorized { token ->
         val c = open("$contentHost/2/files/download", token)
-        c.setRequestProperty("Dropbox-API-Arg", buildJsonObject { put("path", path) }.toString())
+        c.setRequestProperty("Dropbox-API-Arg", headerJson(buildJsonObject { put("path", folder + path) }))
         c.setRequestProperty("Content-Type", "application/octet-stream")
         c.outputStream.close()
         val code = c.responseCode
@@ -79,9 +94,24 @@ class DropboxClient(
         RemoteFile(c.inputStream.use { it.readBytes() }, rev)
     }
 
-    override fun upload(path: String, bytes: ByteArray, rev: String?): Boolean = authorized { token ->
+    override fun upload(path: String, bytes: ByteArray, rev: String?): Boolean {
+        if (rev == null && folder.isNotEmpty() && !folderExists()) throw FolderMissingException(folder)
+        return write(path, bytes, rev)
+    }
+
+    private fun folderExists(): Boolean = authorized { token ->
+        val c = open("$apiHost/2/files/get_metadata", token)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(buildJsonObject { put("path", folder) }.toString().toByteArray()) }
+        val code = c.responseCode
+        if (code == 409 && "not_found" in c.errorText()) return@authorized false
+        c.check(code)
+        parse(c.inputStream.use { it.readBytes().decodeToString() }).text(".tag") == "folder"
+    }
+
+    private fun write(path: String, bytes: ByteArray, rev: String?): Boolean = authorized { token ->
         val arg = buildJsonObject {
-            put("path", path)
+            put("path", folder + path)
             if (rev == null) {
                 put("mode", "add")
             } else {
@@ -92,7 +122,7 @@ class DropboxClient(
             put("mute", true)
         }
         val c = open("$contentHost/2/files/upload", token)
-        c.setRequestProperty("Dropbox-API-Arg", arg.toString())
+        c.setRequestProperty("Dropbox-API-Arg", headerJson(arg))
         c.setRequestProperty("Content-Type", "application/octet-stream")
         c.outputStream.use { it.write(bytes) }
         val code = c.responseCode
@@ -173,6 +203,10 @@ private fun HttpURLConnection.check(code: Int) {
     if (code == 401) throw ExpiredToken()
     if (code !in 200..299) throw IOException("Dropbox antwortet mit Fehler $code: ${errorText().take(200)}")
 }
+
+/** HTTP-Header dürfen nur ASCII enthalten, Ordnernamen aber Umlaute. */
+private fun headerJson(o: JsonObject): String =
+    o.toString().map { if (it.code < 0x7f) "$it" else "\\u%04x".format(it.code) }.joinToString("")
 
 private fun form(vararg p: Pair<String, String>) =
     p.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }

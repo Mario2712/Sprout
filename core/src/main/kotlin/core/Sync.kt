@@ -6,20 +6,19 @@ import java.io.IOException
  * Laden, zusammenführen, zurückschreiben. Hat das andere Handy inzwischen geschrieben,
  * lehnt Dropbox den Upload ab, und es geht mit dem neuen Stand von vorne los.
  */
-class Sync(private val remote: RemoteStore, private val clock: () -> Long = System::currentTimeMillis) {
+class Sync(private val remote: RemoteStore, private val path: String = "/sprout.json", private val clock: () -> Long = System::currentTimeMillis) {
     fun run(local: Store): Store {
         repeat(MAX_ATTEMPTS) {
-            val file = remote.download(PATH)
+            val file = remote.download(path)
             val theirs = file?.let { StoreCodec.decode(it.bytes.decodeToString()) }
             val merged = Merge.purge(Merge.stores(theirs ?: Store(), local), clock())
             if (merged == theirs) return merged
-            if (remote.upload(PATH, StoreCodec.encode(merged).toByteArray(), file?.rev)) return merged
+            if (remote.upload(path, StoreCodec.encode(merged).toByteArray(), file?.rev)) return merged
         }
         throw IOException("Dropbox wird gerade laufend geändert. Neuer Versuch folgt.")
     }
 
     companion object {
-        const val PATH = "/sprout.json"
         private const val MAX_ATTEMPTS = 5
     }
 }

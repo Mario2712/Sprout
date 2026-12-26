@@ -18,16 +18,20 @@ können bei Dropbox leicht abweichen.
    | `DROPBOX_APP_KEY_RELEASE` | App key der ersten App |
    | `DROPBOX_APP_KEY_DEBUG` | App key der Debug-App |
 
-## Eigenen Speicherort wählen
+## Speicherort wählen
 
-Dropbox legt den Ordner der App beim ersten Verbinden unter `Apps/<Name der App>` an. Du kannst ihn
-danach auf dropbox.com in einen anderen Ordner verschieben, z. B. nach `Persönlich/Baby`. Die App
-arbeitet weiter mit ihm und sieht nach wie vor nur diesen einen Ordner.
+**Mit „App folder“ (empfohlen):** Dropbox legt beim ersten Verbinden `Apps/<Name der App>` an. Du kannst
+diesen Ordner danach auf dropbox.com verschieben, z. B. in `Familie/Baby`. Das Feld „Ordner in der
+Dropbox“ bleibt in der App leer. Weder der App-Ordner noch ein Ordner darüber darf freigegeben sein.
 
-- Den ganzen App-Ordner verschieben, nicht nur die Dateien darin.
-- Weder der App-Ordner noch ein Ordner darüber darf in Dropbox freigegeben sein.
-- Die App sieht keine Dateien, die neben dem App-Ordner liegen.
-- Die Datei `sprout.json` nicht umbenennen, verschieben oder bearbeiten.
+**Mit „Full Dropbox“:** Den Ordner in Dropbox anlegen und in der App unter „Mehr“ → „Ordner in der
+Dropbox“ eintragen, z. B. `Familie/Baby`. Die App benutzt nur diesen Ordner. Der gespeicherte Zugang
+auf beiden Handys und im QR-Code gilt aber für die **gesamte** Dropbox.
+
+Der Zugriffstyp einer Dropbox-App lässt sich nicht nachträglich ändern. Zum Wechseln eine neue
+Dropbox-App anlegen, den neuen App key in GitHub eintragen und die alte App löschen.
+
+Die Dateien `sprout.json` und `sprout-debug.json` nicht umbenennen, verschieben oder bearbeiten.
 
 ## Hinweise
 

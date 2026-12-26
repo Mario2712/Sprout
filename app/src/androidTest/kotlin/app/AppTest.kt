@@ -114,7 +114,7 @@ class DeviceTest {
     }
 
     @Test fun qrCodeIstLesbar() {
-        val text = Pairing.encode("appkey", "x".repeat(80))
+        val text = Pairing.encode("appkey", Pairing.Access("x".repeat(80), "/Beispiel/Größe"))
         val b: Bitmap = qrCode(text)
         val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         val read = MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(b.width, b.height, px))))
