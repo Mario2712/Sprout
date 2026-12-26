@@ -89,6 +89,21 @@ class Repo(private val context: Context) {
         }
     }
 
+    /** Netzwerk! Löscht den Zugang immer lokal und widerruft ihn, wenn möglich, auch bei Dropbox. */
+    fun disconnect() = synchronized(syncLock) {
+        val token = prefs.refreshToken ?: return@synchronized
+        prefs.refreshToken = null
+        prefs.lastSync = 0
+        syncError.value = ""
+        try {
+            DropboxClient(BuildConfig.DROPBOX_APP_KEY, token).revoke()
+        } catch (_: DropboxAuthException) {
+            // war schon ungültig
+        } catch (e: java.io.IOException) {
+            throw java.io.IOException("Auf diesem Handy getrennt, aber Dropbox war nicht erreichbar. Bitte die App auf dropbox.com unter den verbundenen Apps trennen.", e)
+        }
+    }
+
     private companion object {
         // Eigener Dateiname, damit Tests im selben Ordner nie die echten Daten berühren.
         val REMOTE_FILE = if (BuildConfig.DEBUG) "/sprout-debug.json" else "/sprout.json"

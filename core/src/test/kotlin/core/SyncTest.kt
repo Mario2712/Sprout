@@ -65,13 +65,13 @@ class SyncTest {
         assertEquals(0, r.uploads)
     }
 
-    @Test fun `QR-Code nur fuer dieselbe Variante`() {
-        val access = Pairing.Access("tok:en", "/Beispiel/Größe & Mehr")
-        val c = Pairing.encode("key", access)
-        assertEquals(access, Pairing.decode(c, "key"))
-        assertEquals("", Pairing.decode(Pairing.encode("key", Pairing.Access("t", "")), "key")!!.folder)
-        assertNull(Pairing.decode(c, "andere"))
-        assertNull(Pairing.decode("https://example.com", "key"))
+    @Test fun `neues Handy uebernimmt alles und legt in leeren Ordnern nichts an`() {
+        val r = FakeRemote(); val sync = Sync(r) { 10 }
+        assertEquals(Store(), sync.run(Store()))
+        assertEquals(0, r.uploads)
+        val a = sync.run(edit(Store(), "a", "A"))
+        assertEquals(a, sync.run(Store()))
+        assertEquals(1, r.uploads)
     }
 
     @Test fun `Ordnereingaben werden vereinheitlicht`() {
@@ -115,7 +115,7 @@ class SyncTest {
 
     @Test fun `Dropbox-Client erneuert Token, erkennt Konflikt und Widerruf`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        var valid = 0; var revoked = false; var stored: ByteArray? = null; var tokenBody = ""
+        var valid = 0; var revoked = false; var stored: ByteArray? = null; var tokenBody = ""; var revokeCall = ""
         server.createContext("/") { x ->
             val body = x.requestBody.readBytes()
             fun reply(code: Int, text: ByteArray) { x.sendResponseHeaders(code, text.size.toLong()); x.responseBody.use { it.write(text) } }
@@ -128,6 +128,9 @@ class SyncTest {
                     else reply(200, """{"access_token":"t${++valid}"}""".toByteArray())
                 }
                 auth != "Bearer t$valid" -> reply(401, "{}".toByteArray())
+                x.requestURI.path == "/2/auth/token/revoke" -> {
+                    revokeCall = body.decodeToString() + " " + x.requestHeaders.getFirst("Content-Type"); reply(200, "null".toByteArray())
+                }
                 x.requestURI.path.endsWith("download") -> stored?.let {
                     x.responseHeaders.add("Dropbox-API-Result", """{"rev":"r1"}"""); reply(200, it)
                 } ?: reply(409, """{"error_summary":"path/not_found/."}""".toByteArray())
@@ -147,6 +150,8 @@ class SyncTest {
             assertFalse(c.upload("/x", "neu".toByteArray(), "alt"))
             valid++ // Zugriffstoken abgelaufen
             assertEquals("r1", c.download("/x")!!.rev)
+            c.revoke()
+            assertEquals("null application/json", revokeCall)
             valid++; revoked = true
             assertFailsWith<DropboxAuthException> { c.download("/x") }
         } finally {

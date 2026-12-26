@@ -53,26 +53,6 @@ class Pkce(val verifier: String = randomVerifier()) {
     }
 }
 
-/** Inhalt des QR-Codes für das zweite Handy. */
-object Pairing {
-    private const val PREFIX = "SPROUT2"
-
-    data class Access(val refreshToken: String, val folder: String)
-
-    fun encode(appKey: String, access: Access): String {
-        val folder = Base64.getUrlEncoder().withoutPadding().encodeToString(access.folder.toByteArray())
-        return "$PREFIX:$appKey:$folder:${access.refreshToken}"
-    }
-
-    /** Zugang samt Ordner, falls der Code zur selben App-Variante gehört. */
-    fun decode(text: String, appKey: String): Access? {
-        val p = text.trim().split(":", limit = 4)
-        if (p.size != 4 || p[0] != PREFIX || p[1] != appKey || p[3].isBlank()) return null
-        val folder = runCatching { Base64.getUrlDecoder().decode(p[2]).decodeToString() }.getOrNull() ?: return null
-        return Access(p[3], dropboxFolder(folder))
-    }
-}
-
 class DropboxClient(
     private val appKey: String,
     private val refreshToken: String,
@@ -97,6 +77,14 @@ class DropboxClient(
     override fun upload(path: String, bytes: ByteArray, rev: String?): Boolean {
         if (rev == null && folder.isNotEmpty() && !folderExists()) throw FolderMissingException(folder)
         return write(path, bytes, rev)
+    }
+
+    /** Macht den Zugang dieses Handys ungültig, samt Refresh-Token. */
+    fun revoke() = authorized { token ->
+        val c = open("$apiHost/2/auth/token/revoke", token)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write("null".toByteArray()) }
+        c.check(c.responseCode)
     }
 
     private fun folderExists(): Boolean = authorized { token ->

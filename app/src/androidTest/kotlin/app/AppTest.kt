@@ -2,14 +2,11 @@ package at.sprout.app
 
 import android.Manifest
 import android.app.NotificationManager
-import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import at.sprout.core.*
-import com.google.zxing.*
-import com.google.zxing.common.HybridBinarizer
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +30,10 @@ class UiTest {
     @Test fun vonDerEinrichtungBisZumPapierkorb() {
         // Einrichtung: vorausgewählt ist heute, also 40+0
         ui.onNodeWithTag("start").assertIsNotEnabled()
+        ui.onNodeWithTag("folder").assertDoesNotExist()
         ui.onNodeWithTag("name").performTextInput("Test")
+        // Zweites Handy: mit Key erscheint die Dropbox-Anmeldung, ohne Key ein Hinweis
+        ui.onNodeWithTag(if (BuildConfig.DROPBOX_APP_KEY.isEmpty()) "no-dropbox" else "folder").performScrollTo().assertExists()
         ui.onNodeWithTag("edd").performScrollTo().performClick()
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithTag("start").performScrollTo().performClick()
@@ -111,14 +111,6 @@ class DeviceTest {
         assertFalse("sehr-geheim" in raw)
         prefs.refreshToken = null
         assertNull(Prefs(context).refreshToken)
-    }
-
-    @Test fun qrCodeIstLesbar() {
-        val text = Pairing.encode("appkey", Pairing.Access("x".repeat(80), "/Beispiel/Größe"))
-        val b: Bitmap = qrCode(text)
-        val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
-        val read = MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(b.width, b.height, px))))
-        assertEquals(text, read.text)
     }
 
     private fun waitUntil(f: () -> Boolean) {

@@ -45,14 +45,16 @@ Status: **Entwurf, wartet auf Freigabe**
 
 ## 5. Dropbox und Dateien
 
-- Der Ordner in der Dropbox ist in der App einstellbar und wird per QR-Code übertragen. Er steht
-  bewusst nicht in diesem Repository. Die App legt ihn nicht selbst an und liest und schreibt nur dort.
-- Zugriffstyp: „App-Ordner“ (empfohlen) oder ganze Dropbox. Bei Letzterem beschränkt sich nur die App
-  selbst auf den Ordner; der Zugang auf beiden Handys gilt technisch für die ganze Dropbox.
+- Bevorzugt: Jede Person nutzt ihr eigenes Dropbox-Konto. Der Baby-Ordner wird mit Bearbeitungsrecht
+  freigegeben, so erreicht das zweite Handy nur ihn und nicht die übrige Dropbox des ersten Kontos.
+- Der Ordner ist auf jedem Handy einstellbar und steht bewusst nicht in diesem Repository. Die App
+  legt ihn nicht selbst an und liest und schreibt nur dort.
+- Zugriffstyp der Dropbox-App: ganze Dropbox, weil freigegebene Ordner mit „App-Ordner“ nicht gehen.
+  Der Zugang eines Handys gilt technisch für das ganze Konto, mit dem es angemeldet ist.
 - Anmeldung per OAuth mit PKCE, ohne App-Secret. [Einrichtung](DROPBOX-EINRICHTEN.md)
 - **Keine zusätzliche Verschlüsselung.** Wer Zugang zum Dropbox-Konto hat, kann die Dateien lesen.
-- Das zweite Handy wird per QR-Code verbunden. Der Code enthält den Dropbox-Zugang: Er wird
-  nur kurz angezeigt, lässt sich nicht als Screenshot speichern und darf nicht weitergegeben werden.
+- Jedes Handy meldet sich selbst an, es werden keine Zugänge übertragen (kein QR-Code). „Trennen“
+  widerruft den Zugang dieses Handys auch bei Dropbox.
 - Zugangsdaten liegen auf dem Handy geschützt und sind von Android-Backups ausgenommen.
 - Erlaubt sind Fotos und PDFs, keine Videos. Original in Dropbox, verkleinerte Version in der App.
 - Upload-Limits (Vorschlag):

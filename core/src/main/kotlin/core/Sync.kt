@@ -13,6 +13,8 @@ class Sync(private val remote: RemoteStore, private val path: String = "/sprout.
             val theirs = file?.let { StoreCodec.decode(it.bytes.decodeToString()) }
             val merged = Merge.purge(Merge.stores(theirs ?: Store(), local), clock())
             if (merged == theirs) return merged
+            // Neues Handy im falschen oder noch leeren Ordner: keine leere Datei anlegen
+            if (theirs == null && merged.records.isEmpty()) return merged
             if (remote.upload(path, StoreCodec.encode(merged).toByteArray(), file?.rev)) return merged
         }
         throw IOException("Dropbox wird gerade laufend geändert. Neuer Versuch folgt.")

@@ -1,12 +1,7 @@
 package at.sprout.app
 
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
-import android.view.WindowManager
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,17 +12,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import at.sprout.core.*
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -44,48 +33,19 @@ fun Onboarding() {
     ) {
         Text("Willkommen bei ${appName()}", style = MaterialTheme.typography.headlineMedium)
         Text("Dein Name erscheint bei Änderungen, damit ihr seht, wer was eingetragen hat.")
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), label = { Text("Dein Name") }, singleLine = true)
-        Header("Erstes Handy")
+        OutlinedTextField(name, { name = it; repo.prefs.myName = it }, Modifier.fillMaxWidth().testTag("name"), label = { Text("Dein Name") }, singleLine = true)
+        Header("Neu beginnen")
         PickerField("Geburtstermin", runCatching { LocalDate.parse(edd).de() }.getOrDefault(""), { edd = "" }, Modifier.testTag("edd")) { dismiss ->
             DateDialog(edd, dismiss) { edd = it; dismiss() }
         }
         Text("Der errechnete Termin steht im Eltern-Kind-Pass.", style = MaterialTheme.typography.bodySmall)
         Button({
-            repo.prefs.myName = name
             repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to edd))
         }, Modifier.fillMaxWidth().testTag("start"), enabled = ready && edd.isNotEmpty()) { Text("Los geht's") }
-        Header("Zweites Handy")
-        Text("Auf dem ersten Handy „Mehr“ → „Zweites Handy verbinden“ öffnen und den Code scannen.")
-        ScanButton(ready) { repo.prefs.myName = name }
+        Header("Mit vorhandenen Daten verbinden")
+        Text("Für das zweite Handy: Geburtstermin und Einträge kommen aus dem gemeinsamen Dropbox-Ordner. Melde dich mit deinem eigenen Dropbox-Konto an.")
+        if (ready) DropboxSection(joining = true) else Text("Bitte zuerst deinen Namen eingeben.")
     }
-}
-
-@Composable
-private fun ScanButton(enabled: Boolean, before: () -> Unit = {}) {
-    val context = LocalContext.current
-    val repo = context.repo
-    val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf("") }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val text = result.contents ?: return@rememberLauncherForActivityResult
-        val access = Pairing.decode(text, BuildConfig.DROPBOX_APP_KEY)
-        if (access == null) {
-            message = "Dieser Code passt nicht. Beide Handys brauchen dieselbe App in der neuesten Version."
-        } else {
-            repo.prefs.folder = access.folder
-            repo.prefs.refreshToken = access.refreshToken
-            before()
-            message = "Verbunden. Daten werden geladen …"
-            scope.launch {
-                message = withContext(Dispatchers.IO) { runCatching { repo.sync() } }
-                    .fold({ "Verbunden." }, { repo.syncError.value })
-            }
-        }
-    }
-    OutlinedButton({
-        scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("QR-Code vom anderen Handy scannen"))
-    }, Modifier.fillMaxWidth(), enabled = enabled) { Text("QR-Code scannen") }
-    if (message.isNotEmpty()) Text(message)
 }
 
 @Composable
@@ -173,7 +133,7 @@ private fun QuietTime(label: String, key: String, default: String) {
 }
 
 @Composable
-private fun DropboxSection() {
+private fun DropboxSection(joining: Boolean = false) {
     val context = LocalContext.current
     val repo = context.repo
     val scope = rememberCoroutineScope()
@@ -183,7 +143,13 @@ private fun DropboxSection() {
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var folder by rememberSaveable { mutableStateOf(repo.prefs.folder) }
-    var qr by remember { mutableStateOf(false) }
+
+    fun sync() {
+        repo.sync()
+        if (joining && repo.store.value.records[SETTINGS_ID]?.get(K.EDD).isNullOrEmpty()) {
+            error("Verbunden, aber in diesem Ordner liegen noch keine Sprout-Daten. Bitte den Ordner prüfen und zuerst das andere Handy synchronisieren.")
+        }
+    }
 
     fun background(ok: String, f: () -> Unit) {
         busy = true
@@ -200,15 +166,14 @@ private fun DropboxSection() {
             return@Column
         }
         OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth().testTag("folder"), label = { Text("Ordner in der Dropbox") },
-            supportingText = { Text("Muss schon existieren, z. B. Familie/Baby. Leer lassen, wenn die Dropbox-App nur ihren eigenen App-Ordner sieht.") })
+            supportingText = { Text("So, wie er in deiner Dropbox heißt, z. B. Familie/Baby. Er muss schon existieren.") })
         if (connected) {
             if (dropboxFolder(folder) != repo.prefs.folder) {
-                Button({ background("Ordner übernommen. Das zweite Handy bitte neu verbinden.") { repo.prefs.folder = folder; repo.sync() } }, enabled = !busy) { Text("Ordner übernehmen") }
+                Button({ background("Ordner übernommen.") { repo.prefs.folder = folder; sync() } }, enabled = !busy) { Text("Ordner übernehmen") }
             }
             Text(if (repo.prefs.lastSync == 0L) "Verbunden" else "Verbunden · zuletzt synchronisiert ${repo.prefs.lastSync.asLocal().let { "${it.toLocalDate().de()} %02d:%02d".format(it.hour, it.minute) }}")
-            Button({ background("Synchronisiert.") { repo.sync() } }, enabled = !busy) { Text("Jetzt synchronisieren") }
-            OutlinedButton({ qr = true }, enabled = dropboxFolder(folder) == repo.prefs.folder) { Text("Zweites Handy verbinden") }
-            TextButton({ repo.prefs.refreshToken = null; connected = false; message = "" }) { Text("Auf diesem Handy trennen") }
+            Button({ background("Synchronisiert.") { sync() } }, enabled = !busy) { Text("Jetzt synchronisieren") }
+            TextButton({ background("Getrennt. Der Zugang dieses Handys gilt nicht mehr.") { repo.disconnect() } }, enabled = !busy) { Text("Auf diesem Handy trennen") }
         } else {
             Button({
                 val pkce = Pkce()
@@ -221,44 +186,15 @@ private fun DropboxSection() {
                     background("Verbunden.") {
                         repo.prefs.folder = folder
                         repo.prefs.refreshToken = DropboxClient.exchangeCode(BuildConfig.DROPBOX_APP_KEY, code, Pkce(verifier))
-                        repo.sync()
+                        sync()
                     }
                     code = ""
                 }, enabled = code.isNotBlank() && !busy) { Text("Verbinden") }
             }
-            ScanButton(!busy) { connected = true; folder = repo.prefs.folder }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotEmpty()) Text(message)
     }
-    if (qr) PairingDialog(Pairing.Access(repo.prefs.refreshToken.orEmpty(), repo.prefs.folder)) { qr = false }
-}
-
-/** Der Code enthält den Dropbox-Zugang: kein Screenshot, schließt nach einer Minute. */
-@Composable
-private fun PairingDialog(access: Pairing.Access, close: () -> Unit) {
-    val window = LocalActivity.current?.window
-    DisposableEffect(Unit) {
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-    LaunchedEffect(Unit) { delay(60_000); close() }
-    val image = remember(access) { qrCode(Pairing.encode(BuildConfig.DROPBOX_APP_KEY, access)).asImageBitmap() }
-    AlertDialog(
-        close, confirmButton = { TextButton(close) { Text("Fertig") } }, title = { Text("Zweites Handy verbinden") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Diesen Code nur mit dem zweiten Handy scannen. Er enthält den Zugang zu deiner Dropbox.")
-                Image(image, "QR-Code", Modifier.fillMaxWidth().aspectRatio(1f).padding(top = 12.dp))
-            }
-        },
-    )
-}
-
-fun qrCode(text: String, size: Int = 600): Bitmap {
-    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
-    val px = IntArray(size * size) { if (m[it % size, it / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-    return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
 }
 
 @Composable

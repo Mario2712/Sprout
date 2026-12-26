@@ -1,37 +1,38 @@
 # Dropbox-App anlegen
 
-Einmalig, im Browser, mit dem Dropbox-Konto, in dem die Daten liegen sollen. Einzelne Bezeichnungen
+Einmalig, im Browser, mit dem Dropbox-Konto, in dem der Baby-Ordner liegt. Einzelne Bezeichnungen
 können bei Dropbox leicht abweichen.
 
 1. <https://www.dropbox.com/developers/apps> öffnen → **Create app**
-2. **Scoped access** wählen, dann **App folder** (nicht „Full Dropbox“).
+2. **Scoped access** wählen, dann **Full Dropbox**. Mit „App folder“ sind freigegebene Ordner nicht möglich.
 3. Einen eindeutigen Namen vergeben, z. B. `Sprout-` plus ein paar zufällige Zeichen.
 4. Unter **Permissions** einschalten und speichern: `files.metadata.read`, `files.metadata.write`,
    `files.content.read`, `files.content.write`
 5. Unter **Settings** den **App key** kopieren. Das **App secret** wird nicht gebraucht: nirgends
    eintragen und nicht weitergeben.
 6. Schritte 1–5 für die Debug-App wiederholen, z. B. `Sprout-Debug-…`.
-7. In GitHub: **Settings** → **Secrets and variables** → **Actions** → Reiter **Variables**:
+7. Bei beiden Apps unter **Settings** weitere Nutzer erlauben (**Enable additional users**), damit sich
+   auch das zweite Dropbox-Konto anmelden kann.
+8. In GitHub: **Settings** → **Secrets and variables** → **Actions** → Reiter **Variables**:
 
    | Name | Inhalt |
    |---|---|
    | `DROPBOX_APP_KEY_RELEASE` | App key der ersten App |
    | `DROPBOX_APP_KEY_DEBUG` | App key der Debug-App |
 
-## Speicherort wählen
+## Ordner teilen und Handys verbinden
 
-**Mit „App folder“ (empfohlen):** Dropbox legt beim ersten Verbinden `Apps/<Name der App>` an. Du kannst
-diesen Ordner danach auf dropbox.com verschieben, z. B. in `Familie/Baby`. Das Feld „Ordner in der
-Dropbox“ bleibt in der App leer. Weder der App-Ordner noch ein Ordner darüber darf freigegeben sein.
-
-**Mit „Full Dropbox“:** Den Ordner in Dropbox anlegen und in der App unter „Mehr“ → „Ordner in der
-Dropbox“ eintragen, z. B. `Familie/Baby`. Die App benutzt nur diesen Ordner. Der gespeicherte Zugang
-auf beiden Handys und im QR-Code gilt aber für die **gesamte** Dropbox.
-
-Der Zugriffstyp einer Dropbox-App lässt sich nicht nachträglich ändern. Zum Wechseln eine neue
-Dropbox-App anlegen, den neuen App key in GitHub eintragen und die alte App löschen.
+1. Den gemeinsamen Ordner in Dropbox anlegen, z. B. `Familie/Baby`, und mit **„Kann bearbeiten“** für das
+   zweite Konto freigeben. Dort die Einladung annehmen und den Ordner zur Dropbox hinzufügen.
+2. **Erstes Handy:** Geburtstermin eingeben, dann unter „Mehr“ den Ordner eintragen, z. B. `Familie/Baby`,
+   und bei Dropbox anmelden.
+3. **Zweites Handy:** In der Einrichtung den Namen eingeben und unter „Mit vorhandenen Daten verbinden“
+   den Ordner eintragen, wie er im **eigenen** Konto heißt, meist nur `Baby`. Dann mit dem eigenen
+   Dropbox-Konto anmelden.
 
 Die Dateien `sprout.json` und `sprout-debug.json` nicht umbenennen, verschieben oder bearbeiten.
+
+**Handy verloren:** Auf dropbox.com im betroffenen Konto unter den verbundenen Apps Sprout trennen.
 
 ## Hinweise
 
