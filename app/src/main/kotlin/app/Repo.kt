@@ -1,0 +1,176 @@
+package at.sprout.app
+
+import android.app.Application
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import android.util.Base64
+import androidx.core.content.edit
+import at.sprout.core.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.security.KeyStore
+import java.time.LocalTime
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class SproutApp : Application() {
+    val repo by lazy { Repo(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        Notify.createChannels(this)
+        Work.schedulePeriodic(this)
+    }
+}
+
+val Context.repo: Repo get() = (applicationContext as SproutApp).repo
+
+/** Einzige Quelle für Daten und Einstellungen auf diesem Handy. */
+class Repo(private val context: Context) {
+    private val file = AtomicFile(File(context.filesDir, "sprout.json"))
+    private val lock = Any()
+    private val syncLock = Any()
+    private val _store = MutableStateFlow(load())
+    val store: StateFlow<Store> = _store
+
+    /** Meldung zum letzten Sync, leer wenn alles passt. */
+    val syncError = MutableStateFlow("")
+    val prefs = Prefs(context)
+
+    private fun load(): Store =
+        if (file.baseFile.exists()) StoreCodec.decode(file.readFully().decodeToString()) else Store()
+
+    private fun change(f: (Store) -> Store): Store = synchronized(lock) {
+        val new = f(_store.value)
+        if (new != _store.value) {
+            val out = file.startWrite()
+            try {
+                out.write(StoreCodec.encode(new).toByteArray())
+                file.finishWrite(out)
+            } catch (e: Exception) {
+                file.failWrite(out)
+                throw e
+            }
+            _store.value = new
+        }
+        new
+    }
+
+    fun edit(id: String, type: String, changes: Map<String, String>) {
+        change { Merge.edit(it, id, type, changes, System.currentTimeMillis(), prefs.author) }
+        ReminderScheduler.run(context)
+        if (prefs.refreshToken != null) Work.syncSoon(context)
+    }
+
+    /** Netzwerk! Nur im Hintergrund aufrufen. Liefert Änderungen der anderen Person. */
+    fun sync(): List<Record> = synchronized(syncLock) {
+        val token = prefs.refreshToken ?: return emptyList()
+        try {
+            val before = _store.value
+            val merged = Sync(DropboxClient(BuildConfig.DROPBOX_APP_KEY, token)).run(before)
+            // Inzwischen kann hier weitergetippt worden sein, daher nochmals zusammenführen.
+            val after = change { Merge.stores(it, merged) }
+            ReminderScheduler.run(context)
+            prefs.lastSync = System.currentTimeMillis()
+            syncError.value = ""
+            Merge.changedByOthers(before, after, prefs.author)
+        } catch (e: Exception) {
+            syncError.value = when (e) {
+                is DropboxAuthException, is NewerDataException -> e.message.orEmpty()
+                else -> "Noch nicht synchronisiert. Wird automatisch wiederholt."
+            }
+            throw e
+        }
+    }
+}
+
+class Prefs(context: Context) {
+    private val p = context.getSharedPreferences("sprout", Context.MODE_PRIVATE)
+
+    private val deviceId: String
+        get() = p.getString("device", null) ?: UUID.randomUUID().toString().take(8).also { id -> p.edit { putString("device", id) } }
+
+    var myName: String
+        get() = p.getString("name", "").orEmpty()
+        set(v) = p.edit { putString("name", v.replace("|", "").trim()) }
+
+    /** Name plus Geräte-ID, damit gleiche Namen auf zwei Handys unterscheidbar bleiben. */
+    val author: String get() = "$myName|$deviceId"
+
+    var refreshToken: String?
+        get() = p.getString("token", null)?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+        set(v) = p.edit { if (v == null) remove("token") else putString("token", Crypto.encrypt(v)) }
+
+    var lastSync: Long
+        get() = p.getLong("lastSync", 0)
+        set(v) = p.edit { putLong("lastSync", v) }
+
+    var lastReminder: Long
+        get() = p.getLong("lastReminder", 0)
+        set(v) = p.edit { putLong("lastReminder", v) }
+
+    var notifiedUpdate: Long
+        get() = p.getLong("notifiedUpdate", 0)
+        set(v) = p.edit { putLong("notifiedUpdate", v) }
+
+    fun flag(key: String, default: Boolean) = p.getBoolean(key, default)
+    fun setFlag(key: String, v: Boolean) = p.edit { putBoolean(key, v) }
+
+    fun time(key: String, default: String): LocalTime = LocalTime.parse(p.getString(key, default))
+    fun setTime(key: String, v: String) = p.edit { putString(key, v) }
+
+    val reminderPrefs
+        get() = ReminderPrefs(
+            appointments = flag(APPOINTMENTS, true),
+            deadlines = flag(DEADLINES, true),
+            quietFrom = time(QUIET_FROM, "21:00"),
+            quietTo = time(QUIET_TO, "08:00"),
+        )
+
+    companion object {
+        const val APPOINTMENTS = "remindAppointments"
+        const val DEADLINES = "remindDeadlines"
+        const val PARTNER = "notifyPartner"
+        const val LIGHT = "lightTheme"
+        const val QUIET_FROM = "quietFrom"
+        const val QUIET_TO = "quietTo"
+    }
+}
+
+/** Verschlüsselt den Dropbox-Zugang mit einem Schlüssel, der das Handy nicht verlassen kann. */
+private object Crypto {
+    private const val ALIAS = "dropbox"
+    private const val IV = 12
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build(),
+            )
+            generateKey()
+        }
+    }
+
+    fun encrypt(s: String): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun decrypt(s: String): String {
+        val b = Base64.decode(s, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, IV))
+        return c.doFinal(b, IV, b.size - IV).decodeToString()
+    }
+}

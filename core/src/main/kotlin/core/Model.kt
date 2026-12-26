@@ -1,0 +1,88 @@
+package at.sprout.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** Ein einzelner Wert mit Änderungszeit (Epoch-Millis) und Person. t = 0 bedeutet Vorgabe aus dem Katalog. */
+@Serializable
+data class Field(val v: String, val t: Long, val by: String = "")
+
+@Serializable
+data class Record(val id: String, val type: String, val fields: Map<String, Field> = emptyMap()) {
+    operator fun get(key: String): String = fields[key]?.v.orEmpty()
+    val deleted: Boolean get() = this[K.DELETED] == "1"
+    val lastChange: Field? get() = fields.values.filter { it.t > 0 }.maxByOrNull { it.t }
+}
+
+@Serializable
+data class Store(val version: Int = CURRENT_VERSION, val records: Map<String, Record> = emptyMap()) {
+    companion object {
+        const val CURRENT_VERSION = 1
+    }
+}
+
+class NewerDataException : Exception("Die Daten stammen aus einer neueren App-Version. Bitte Sprout aktualisieren.")
+
+object StoreCodec {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    fun encode(store: Store): String = json.encodeToString(store)
+
+    fun decode(text: String): Store {
+        val store = json.decodeFromString<Store>(text)
+        if (store.version > Store.CURRENT_VERSION) throw NewerDataException()
+        return store
+    }
+}
+
+/** Feldnamen */
+object K {
+    const val DELETED = "deleted"
+    const val TITLE = "title"
+    const val STATUS = "status"
+    const val DATE = "date"
+    const val TIME = "time"
+    const val PLACE = "place"
+    const val DOCTOR = "doctor"
+    const val COMPANION = "companion"
+    const val NOTE = "note"
+    const val QUESTIONS = "questions"
+    const val DONE = "done"
+    const val ACTIVE = "active"
+    const val DUE = "due"
+    const val GROUP = "group"
+    const val LINK = "link"
+    const val PRICE = "price"
+    const val PRIORITY = "priority"
+    const val ASSIGNEE = "assignee"
+    const val ORIGIN = "origin"
+    const val PHONE = "phone"
+    const val EDD = "edd"
+    const val BIRTH = "birth"
+}
+
+object Types {
+    const val EXAM = "exam"
+    const val APPOINTMENT = "appointment"
+    const val SHOPPING = "shopping"
+    const val TASK = "task"
+    const val CONTACT = "contact"
+    const val NOTE = "note"
+    const val NAME = "name"
+    const val SETTINGS = "settings"
+}
+
+const val SETTINGS_ID = "settings"
+
+enum class ExamStatus(val key: String, val label: String) {
+    OPEN("", "Offen"),
+    BOOKED("booked", "Vereinbart"),
+    DONE("done", "Durchgeführt"),
+    CONFIRMED("confirmed", "Im Pass bestätigt"),
+    SUBMITTED("submitted", "An die Kasse geschickt");
+
+    companion object {
+        fun of(key: String) = entries.firstOrNull { it.key == key } ?: OPEN
+    }
+}

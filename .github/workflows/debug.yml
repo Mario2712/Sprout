@@ -1,0 +1,81 @@
+name: Debug
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['docs/**', '**.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DROPBOX_APP_KEY_DEBUG: ${{ vars.DROPBOX_APP_KEY_DEBUG }}
+  VERSION_NAME: 0.${{ github.run_number }}.0
+  VERSION_CODE: ${{ github.run_number }}0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Logik-Tests, Lint, APKs
+        run: |
+          ./gradlew --console=plain :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/sprout-debug-$VERSION_NAME-$VERSION_CODE.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk out/tests.apk
+          scripts/check-apk.sh out/sprout-debug-*.apk at.sprout.app.debug "$VERSION_CODE" "$VERSION_NAME" debug
+      - name: Ältere Version für den Update-Test
+        run: |
+          VERSION_CODE=1 VERSION_NAME=0.0.1 ./gradlew --console=plain :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk out/old.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: out, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: berichte, path: '**/build/reports', retention-days: 7 }
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: out }
+      - name: KVM freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Tests im Emulator
+        run: scripts/emulator-test.sh "system-images;android-36;google_apis;x86_64" out/old.apk out/sprout-debug-*.apk out/tests.apk "$VERSION_CODE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: emulator, path: emulator-out, retention-days: 7 }
+
+  publish:
+    needs: emulator
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apks, path: out }
+      - name: Als Vorabversion bereitstellen, die letzten 5 behalten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "debug-$VERSION_CODE" out/sprout-debug-*.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Debug $VERSION_NAME" --notes "Testversion „Sprout Debug“"
+          gh release list --limit 100 --json tagName --jq '.[].tagName | select(startswith("debug-"))' \
+            | sort -t- -k2 -rn | tail -n +6 | xargs -r -I{} gh release delete {} --yes --cleanup-tag

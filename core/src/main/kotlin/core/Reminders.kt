@@ -1,0 +1,100 @@
+package at.sprout.core
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+data class Reminder(val key: String, val at: LocalDateTime, val recordId: String, val title: String, val text: String)
+
+data class ReminderPrefs(
+    val appointments: Boolean = true,
+    val deadlines: Boolean = true,
+    val quietFrom: LocalTime = LocalTime.of(21, 0),
+    val quietTo: LocalTime = LocalTime.of(8, 0),
+)
+
+object Reminders {
+    private val MORNING: LocalTime = LocalTime.of(9, 0)
+
+    fun all(store: Store, prefs: ReminderPrefs = ReminderPrefs()): List<Reminder> {
+        val items = Catalog.effective(store)
+        val timeline = Timeline.of(items[SETTINGS_ID])
+        return items.values.filter { !it.deleted }.flatMap { r ->
+            when (r.type) {
+                Types.EXAM -> when (ExamStatus.of(r[K.STATUS])) {
+                    ExamStatus.OPEN -> if (prefs.deadlines) examDeadline(r, timeline) else emptyList()
+                    ExamStatus.BOOKED -> if (prefs.appointments) appointment(r, prefs) else emptyList()
+                    else -> emptyList()
+                }
+                Types.APPOINTMENT ->
+                    if (prefs.appointments && r[K.DONE] != "1") appointment(r, prefs) else emptyList()
+                Types.TASK, Types.SHOPPING ->
+                    if (prefs.deadlines && r[K.DONE] != "1") taskDue(r, timeline) else emptyList()
+                else -> emptyList()
+            }
+        }.map { it.copy(at = outsideQuiet(it.at, prefs)) }.sortedBy { it.at }
+    }
+
+    private fun examDeadline(r: Record, timeline: Timeline?): List<Reminder> {
+        if (!Catalog.isActive(r)) return emptyList()
+        val span = Catalog.exam(r.id)?.span ?: return emptyList()
+        val w = timeline?.resolve(span) ?: return emptyList()
+        // Vor der Geburt sind Fenster des Kindes nur geschätzt: noch nicht erinnern.
+        if (w.estimated || span == Span.UntilFirstBirthday) return emptyList()
+        val before = listOf(14L, 7L, 2L).filter { w.end.minusDays(it) > w.start }
+        return listOf(at(r, "start", w.start, "Ab heute möglich, bis ${w.end.de()}")) +
+            before.map { at(r, "end-$it", w.end.minusDays(it), "Noch $it Tage Zeit, bis ${w.end.de()}") }
+    }
+
+    private fun taskDue(r: Record, timeline: Timeline?): List<Reminder> {
+        val rule = r[K.DUE]
+        if (rule.startsWith("B") && timeline?.birth == null) return emptyList()
+        val due = timeline?.due(rule) ?: runCatching { LocalDate.parse(rule) }.getOrNull() ?: return emptyList()
+        return listOf(
+            at(r, "due-7", due.minusDays(7), "Fällig in 7 Tagen, am ${due.de()}"),
+            at(r, "due-1", due.minusDays(1), "Morgen fällig"),
+        )
+    }
+
+    private fun appointment(r: Record, prefs: ReminderPrefs): List<Reminder> {
+        val date = runCatching { LocalDate.parse(r[K.DATE]) }.getOrNull() ?: return emptyList()
+        val time = runCatching { LocalTime.parse(r[K.TIME]) }.getOrNull()
+        val place = r[K.PLACE].takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
+        val dayBefore = date.minusDays(1)
+        if (time == null) {
+            return listOf(at(r, "day-$date", dayBefore, "Morgen$place"))
+        }
+        val start = date.atTime(time)
+        val twoHours = beforeEvent(start.minusHours(2), start, prefs)
+        return listOf(
+            Reminder("${r.id}/day-$start", start.minusDays(1), r.id, r[K.TITLE], "Morgen um $time$place"),
+            Reminder("${r.id}/2h-$start", twoHours, r.id, r[K.TITLE], "${date.de()} um $time$place"),
+        )
+    }
+
+    private fun at(r: Record, key: String, day: LocalDate, text: String) =
+        Reminder("${r.id}/$key-$day", day.atTime(MORNING), r.id, r[K.TITLE], text)
+
+    private fun isQuiet(t: LocalTime, p: ReminderPrefs) = when {
+        p.quietFrom == p.quietTo -> false
+        p.quietFrom < p.quietTo -> t >= p.quietFrom && t < p.quietTo
+        else -> t >= p.quietFrom || t < p.quietTo
+    }
+
+    /** In der Ruhezeit auf deren Ende verschieben. */
+    private fun outsideQuiet(at: LocalDateTime, p: ReminderPrefs): LocalDateTime {
+        if (!isQuiet(at.toLocalTime(), p)) return at
+        val end = at.toLocalDate().atTime(p.quietTo)
+        return if (end > at) end else end.plusDays(1)
+    }
+
+    /** Käme die verschobene Erinnerung erst nach Terminbeginn, dann lieber am Abend davor. */
+    private fun beforeEvent(at: LocalDateTime, start: LocalDateTime, p: ReminderPrefs): LocalDateTime {
+        if (outsideQuiet(at, p) < start) return at
+        var evening = at.toLocalDate().atTime(p.quietFrom).minusMinutes(1)
+        if (evening > at) evening = evening.minusDays(1)
+        return evening
+    }
+}
+
+fun LocalDate.de(): String = "%d.%d.%d".format(dayOfMonth, monthValue, year)

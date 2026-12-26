@@ -1,0 +1,240 @@
+package at.sprout.app
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.CalendarContract
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import at.sprout.core.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH }
+
+private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEXT, val options: List<Pair<String, String>> = emptyList())
+
+private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
+
+private val eventSpecs = listOf(
+    Spec(K.DATE, "Datum", Kind.DATE), Spec(K.TIME, "Uhrzeit", Kind.TIME), Spec(K.PLACE, "Ort"),
+    Spec(K.DOCTOR, "Arzt/Ärztin"), Spec(K.COMPANION, "Wer geht mit?"),
+    Spec(K.QUESTIONS, "Fragen für den Termin", Kind.LONG), Spec(K.NOTE, "Notiz", Kind.LONG),
+)
+
+private fun specs(type: String, id: String): List<Spec> = when (type) {
+    Types.EXAM -> buildList {
+        if (Catalog.exam(id)?.optional == true) add(Spec(K.ACTIVE, "Einplanen", Kind.SWITCH))
+        add(Spec(K.STATUS, "Status", Kind.CHOICE, ExamStatus.entries.map { it.key to it.label }))
+        addAll(eventSpecs)
+    }
+    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.DONE, "Erledigt", Kind.SWITCH)
+    Types.SHOPPING -> listOf(
+        Spec(K.TITLE, "Was?"), Spec(K.GROUP, "Kategorie"), Spec(K.PRICE, "Preis in €", Kind.MONEY),
+        Spec(K.PRIORITY, "Priorität", Kind.CHOICE, options("Hoch", "Normal", "Niedrig")), Spec(K.ASSIGNEE, "Wer kümmert sich?"),
+        Spec(K.ORIGIN, "Herkunft", Kind.CHOICE, options("Neu", "Gebraucht", "Geliehen", "Geschenkt")),
+        Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.LINK, "Link", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG), Spec(K.DONE, "Erledigt", Kind.SWITCH),
+    )
+    Types.TASK -> listOf(
+        Spec(K.TITLE, "Aufgabe"), Spec(K.GROUP, "Liste"), Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.ASSIGNEE, "Wer kümmert sich?"),
+        Spec(K.NOTE, "Notiz", Kind.LONG), Spec(K.LINK, "Link", Kind.LINK), Spec(K.DONE, "Erledigt", Kind.SWITCH),
+    )
+    Types.CONTACT -> listOf(
+        Spec(K.TITLE, "Name"), Spec(K.GROUP, "Rolle"), Spec(K.PHONE, "Telefon", Kind.PHONE), Spec(K.PLACE, "Adresse"),
+        Spec(K.LINK, "Website", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG),
+    )
+    Types.NAME -> listOf(Spec(K.TITLE, "Name"), Spec(K.NOTE, "Notiz", Kind.LONG))
+    Types.SETTINGS -> listOf(Spec(K.EDD, "Errechneter Geburtstermin", Kind.DATE), Spec(K.BIRTH, "Geburtsdatum (nach der Geburt)", Kind.DATE))
+    else -> listOf(Spec(K.TITLE, "Titel"), Spec(K.NOTE, "Text", Kind.LONG))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RecordEditor(e: Editing, record: Record?, t: Timeline, close: () -> Unit) {
+    val context = LocalContext.current
+    val specs = remember(e) { specs(e.type, e.id) }
+    // Regeln wie „E-56“ als Datum zeigen; gespeichert wird nur, was sich gegenüber dieser Anzeige ändert.
+    val initial = remember(e) {
+        specs.associate { s ->
+            val v = record?.get(s.key).orEmpty()
+            s.key to if (s.key == K.DUE && v.isNotBlank()) t.due(v)?.toString().orEmpty() else v
+        }
+    }
+    var values by rememberSaveable(e.id) { mutableStateOf(HashMap(initial + e.preset)) }
+    var error by remember { mutableStateOf("") }
+    var askDiscard by remember { mutableStateOf(false) }
+    val changes = values.filter { (k, v) -> v != initial[k] }
+    val back = { if (changes == e.preset || changes.isEmpty()) close() else askDiscard = true }
+    BackHandler { back() }
+
+    fun save() {
+        val out = changes.toMutableMap()
+        if (specs.any { it.key == K.TITLE } && values[K.TITLE].isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
+        if (e.type == Types.APPOINTMENT && values[K.DATE].isNullOrBlank()) { error = "Bitte ein Datum wählen."; return }
+        if (e.type == Types.SETTINGS && values[K.EDD].isNullOrBlank()) { error = "Der Geburtstermin wird für alle Fristen gebraucht."; return }
+        // Wer ein Datum einträgt, hat den Termin vereinbart.
+        if (e.type == Types.EXAM && K.DATE in out && out[K.DATE] != "" && values[K.STATUS] == "") out[K.STATUS] = ExamStatus.BOOKED.key
+        if (e.type == Types.EXAM && Catalog.exam(e.id)?.optional == true && out[K.STATUS].orEmpty() != "") out[K.ACTIVE] = "1"
+        if (out.isNotEmpty()) context.repo.edit(e.id, e.type, out)
+        close()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (e.type == Types.EXAM) record?.get(K.TITLE).orEmpty() else if (record == null) "Neu" else "Bearbeiten", maxLines = 1) },
+                navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+                actions = {
+                    if (record != null && e.type != Types.SETTINGS && Catalog.exam(e.id) == null) {
+                        IconButton({ context.repo.edit(e.id, e.type, mapOf(K.DELETED to "1")); close() }) { Icon(Icons.Default.Delete, "In den Papierkorb") }
+                    }
+                    TextButton(::save, Modifier.testTag("save")) { Text("Speichern") }
+                },
+            )
+        },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).consumeWindowInsets(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+            Catalog.exam(e.id)?.let { def ->
+                Text(examText(record ?: Record(e.id, e.type), t))
+                if (def.kbg) Text("Voraussetzung für das Kinderbetreuungsgeld in voller Höhe.", color = MaterialTheme.colorScheme.primary)
+                if (def.info.isNotEmpty()) Text(def.info)
+            }
+            specs.forEach { s -> FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) } }
+            if (values[K.DATE].orEmpty().isNotEmpty()) {
+                OutlinedButton({ addToCalendar(context, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty(), values) }) { Text("In den Google Kalender übernehmen") }
+            }
+            record?.lastChange?.let {
+                Text("Zuletzt geändert von ${displayName(it.by)}, ${it.t.asLocal().toLocalDate().de()}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+    if (askDiscard) AlertDialog(
+        { askDiscard = false },
+        confirmButton = { TextButton({ askDiscard = false; save() }) { Text("Speichern") } },
+        dismissButton = { TextButton(close) { Text("Verwerfen") } },
+        title = { Text("Änderungen speichern?") },
+    )
+}
+
+private fun addToCalendar(c: Context, title: String, v: Map<String, String>) {
+    val date = LocalDate.parse(v[K.DATE])
+    val time = v[K.TIME]?.takeIf { it.isNotBlank() }?.let(LocalTime::parse)
+    val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.Events.TITLE, title)
+        .putExtra(CalendarContract.Events.EVENT_LOCATION, v[K.PLACE].orEmpty())
+    if (time == null) {
+        i.putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    } else {
+        val start = date.atTime(time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 3_600_000)
+    }
+    c.tryStart(i)
+}
+
+fun Context.tryStart(i: Intent) {
+    runCatching { startActivity(i) }.onFailure {
+        android.widget.Toast.makeText(this, "Keine passende App gefunden.", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+private fun FieldInput(s: Spec, value: String, set: (String) -> Unit) {
+    val context = LocalContext.current
+    val tag = Modifier.fillMaxWidth().testTag("field-${s.key}")
+    when (s.kind) {
+        Kind.SWITCH -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(s.label, Modifier.weight(1f))
+            Switch(value == "1", { set(if (it) "1" else "") }, Modifier.testTag("field-${s.key}"))
+        }
+        Kind.DATE -> PickerField(s.label, runCatching { LocalDate.parse(value).de() }.getOrDefault(""), { set("") }, tag) { dismiss ->
+            DateDialog(value, dismiss) { set(it); dismiss() }
+        }
+        Kind.TIME -> PickerField(s.label, value, { set("") }, tag) { dismiss -> TimeDialog(value, dismiss) { set(it); dismiss() } }
+        Kind.CHOICE -> ChoiceField(s.label, s.options, value, tag, set)
+        Kind.LINK -> Column {
+            OutlinedTextField(value, set, tag, label = { Text(s.label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            if (value.isNotBlank()) TextButton({
+                val url = if (value.startsWith("http")) value.trim() else "https://${value.trim()}"
+                context.tryStart(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }) { Text("Link öffnen") }
+        }
+        Kind.PHONE -> Column {
+            OutlinedTextField(value, set, tag, label = { Text(s.label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            if (value.isNotBlank()) TextButton({ context.tryStart(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", value, null))) }) { Text("Anrufen") }
+        }
+        Kind.MONEY -> OutlinedTextField(value, { v -> if (Regex("\\d{0,6}([.,]\\d{0,2})?").matches(v)) set(v) }, tag, label = { Text(s.label) },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        Kind.LONG -> OutlinedTextField(value, set, tag, label = { Text(s.label) }, minLines = 3)
+        Kind.TEXT -> OutlinedTextField(value, set, tag, label = { Text(s.label) }, singleLine = true)
+    }
+}
+
+@Composable
+fun PickerField(label: String, shown: String, clear: () -> Unit, modifier: Modifier = Modifier, dialog: @Composable (() -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton({ open = true }, modifier.weight(1f)) { Text(if (shown.isEmpty()) "$label wählen" else "$label: $shown") }
+        if (shown.isNotEmpty()) IconButton(clear) { Icon(Icons.Default.Clear, "$label löschen") }
+    }
+    if (open) dialog { open = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoiceField(label: String, options: List<Pair<String, String>>, value: String, modifier: Modifier, set: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        OutlinedTextField(
+            options.firstOrNull { it.first == value }?.second ?: value, {}, modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            readOnly = true, label = { Text(label) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+        )
+        ExposedDropdownMenu(open, { open = false }) {
+            options.forEach { (k, l) -> DropdownMenuItem({ Text(l) }, { set(k); open = false }) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateDialog(value: String, dismiss: () -> Unit, set: (String) -> Unit) {
+    val start = runCatching { LocalDate.parse(value) }.getOrDefault(LocalDate.now())
+    val state = rememberDatePickerState(start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(dismiss, {
+        TextButton({ state.selectedDateMillis?.let { set(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) } }) { Text("OK") }
+    }, dismissButton = { TextButton(dismiss) { Text("Abbrechen") } }) { DatePicker(state) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeDialog(value: String, dismiss: () -> Unit, set: (String) -> Unit) {
+    val start = runCatching { LocalTime.parse(value) }.getOrDefault(LocalTime.of(9, 0))
+    val state = rememberTimePickerState(start.hour, start.minute, true)
+    AlertDialog(
+        dismiss, confirmButton = { TextButton({ set("%02d:%02d".format(state.hour, state.minute)) }) { Text("OK") } },
+        dismissButton = { TextButton(dismiss) { Text("Abbrechen") } }, text = { TimePicker(state) },
+    )
+}
