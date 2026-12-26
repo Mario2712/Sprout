@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 env:
-  DROPBOX_APP_KEY_RELEASE: ${{ vars.DROPBOX_APP_KEY_RELEASE }}
+  DROPBOX_APP_KEY_RELEASE: ${{ secrets.DROPBOX_APP_KEY_RELEASE || vars.DROPBOX_APP_KEY_RELEASE }}
   VERSION_CODE: ${{ github.run_number }}
 
 jobs:

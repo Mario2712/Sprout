@@ -11,7 +11,8 @@ können bei Dropbox leicht abweichen.
 5. Unter **Settings** den **App key** kopieren. Das **App secret** wird nicht gebraucht: nirgends
    eintragen und nicht weitergeben.
 6. Schritte 1–5 für die Debug-App wiederholen, z. B. `Sprout-Debug-…`.
-7. In GitHub: **Settings** → **Secrets and variables** → **Actions** → Reiter **Variables**:
+7. In GitHub: **Settings** → **Secrets and variables** → **Actions** → Reiter **Variables**
+   (als **Secret** mit demselben Namen geht es auch):
 
    | Name | Inhalt |
    |---|---|

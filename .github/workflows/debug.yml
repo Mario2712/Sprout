@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DROPBOX_APP_KEY_DEBUG: ${{ vars.DROPBOX_APP_KEY_DEBUG }}
+  DROPBOX_APP_KEY_DEBUG: ${{ secrets.DROPBOX_APP_KEY_DEBUG || vars.DROPBOX_APP_KEY_DEBUG }}
   VERSION_NAME: 0.${{ github.run_number }}.0
   VERSION_CODE: ${{ github.run_number }}0
 
@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Dropbox-Key vorhanden?
+        run: '[ -n "$DROPBOX_APP_KEY_DEBUG" ] && echo "::notice::Dropbox-Key gefunden" || echo "::warning::DROPBOX_APP_KEY_DEBUG fehlt, die App läuft ohne Sync"'
       - name: Logik-Tests, Lint, APKs
         run: |
           ./gradlew --console=plain :core:test :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
