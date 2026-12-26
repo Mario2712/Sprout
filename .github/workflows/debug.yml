@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DROPBOX_APP_KEY_DEBUG: ${{ secrets.DROPBOX_APP_KEY_DEBUG || vars.DROPBOX_APP_KEY_DEBUG }}
+  DROPBOX_APP_KEY_DEBUG: ${{ vars.DROPBOX_APP_KEY_DEBUG }}
   VERSION_NAME: 0.${{ github.run_number }}.0
   VERSION_CODE: ${{ github.run_number }}0
 
