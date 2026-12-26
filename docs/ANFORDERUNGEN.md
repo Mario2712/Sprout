@@ -1,0 +1,103 @@
+# Sprout – Anforderungen
+
+Status: **Entwurf, wartet auf Freigabe**
+
+> Dieses Repository ist öffentlich. Hier stehen keine persönlichen Daten: kein Geburtstermin,
+> keine Termine, Befunde, Fotos oder Zugangsdaten. Das gilt auch für Testdaten, Issues und
+> Commit-Texte. Den Geburtstermin gibt man beim ersten Start in der App ein.
+
+## 1. Rahmen
+
+- Android-App für zwei Personen, deutschsprachig, Kotlin und Jetpack Compose. Kein iOS.
+- Installation per APK, nicht über den Play Store. Zielgeräte: Pixel 7 und Pixel 8 mit Android 17.
+- Ein Kind. Alle Inhalte sind für beide sichtbar, mit Anzeige, wer was geändert hat.
+- Vollständig offline nutzbar. Keine App-Sperre.
+
+## 2. Schwangerschaft und Eltern-Kind-Pass
+
+- Der errechnete Geburtstermin (ET) ist die Basis. Ändert er sich, rechnen alle Fristen neu.
+  Nach der Geburt gilt das Geburtsdatum.
+- Zählweise: „10. SSW“ = 9+0 bis 9+6.
+- Das Untersuchungsprogramm ist bis zum 5. Geburtstag vorbefüllt, je mit Zeitfenster und
+  Kennzeichen „relevant fürs Kinderbetreuungsgeld“ oder „empfohlen“.
+- Die Fristen werden erst nach Abgleich mit den amtlichen Seiten eingetragen, jeweils mit Quelle
+  und Prüfdatum.
+- Status: offen → vereinbart → durchgeführt → bestätigt → an die Kasse geschickt.
+- Optionale Vorlagen: Ersttrimester-Screening/Combined Test, NIPT, Präeklampsie-Screening,
+  Organscreening, Zuckertest, B-Streptokokken. Eigene Untersuchungen sind möglich.
+- Behörden und Arbeit als Checkliste mit Fristen und offiziellen Links: Mutterschutz, Wochengeld,
+  Papamonat, Karenz, Kinderbetreuungsgeld, Familienbeihilfe, Geburtsurkunde, Mitversicherung.
+
+## 3. Inhalte
+
+- **Termine:** Datum, Uhrzeit, Ort, Arzt/Ärztin, Begleitung, Notiz, Fragen, Dateien, Status.
+- **Besorgungen:** Kategorie, Zuständigkeit, Priorität, Preis, Link, Herkunft, Budgetsumme.
+- **Vorlagen:** Erstausstattung, Kliniktasche, Behördenwege; alle änderbar.
+- **Zuerst:** Kontakte, Notizen, Namensliste. **Nach der Geburt:** Impfungen, Wachstum.
+
+## 4. Kalender und Benachrichtigungen
+
+- Zeitleiste nach SSW mit Zeitfenstern als Balken, dazu eine Monatsansicht.
+- Einzelne Termine lassen sich per Knopfdruck in den Google Kalender übernehmen.
+- Fristen: bei Fensterbeginn sowie 14, 7 und 2 Tage vor Ende, solange nichts vereinbart ist.
+- Termine: 1 Tag und 2 Stunden vorher.
+- Pro Handy einstellbar, Ruhezeit 21–8 Uhr, neutraler Text auf dem Sperrbildschirm.
+- Änderungen der anderen Person werden regelmäßig abgefragt, meist innerhalb von 15–60 Minuten.
+
+## 5. Dropbox und Dateien
+
+- Zugriffstyp „App-Ordner“: Die App sieht nur ihren eigenen Ordner.
+- **Keine zusätzliche Verschlüsselung.** Wer Zugang zum Dropbox-Konto hat, kann die Dateien lesen.
+- Das zweite Handy wird per QR-Code verbunden. Der Code enthält den Zugang zum App-Ordner: Er wird
+  nur kurz angezeigt, lässt sich nicht als Screenshot speichern und darf nicht weitergegeben werden.
+- Zugangsdaten liegen auf dem Handy geschützt und sind von Android-Backups ausgenommen.
+- Erlaubt sind Fotos und PDFs, keine Videos. Original in Dropbox, verkleinerte Version in der App.
+- Upload-Limits (Vorschlag):
+
+  | Grenze | Wert |
+  |---|---|
+  | Foto | 20 MB |
+  | PDF | 20 MB |
+  | Dateien je Eintrag | 10 |
+  | Gesamt | 1 GB, Warnung ab 80 % |
+
+- Konflikte: feldweise zusammenführen; beim selben Feld gilt die letzte Änderung.
+- Gelöschtes bleibt 30 Tage im Papierkorb.
+
+## 6. Versionen und Updates
+
+| | Release | Debug |
+|---|---|---|
+| Name | Sprout | Sprout Debug |
+| Symbol | grün | orange |
+| Installation | eigene App | eigene App, parallel installierbar |
+| Dropbox | eigener Bereich | eigener Bereich, nur Testdaten |
+| Signatur | privater Schlüssel, GitHub-Secret | fester Debug-Schlüssel |
+| Entsteht | bei Versions-Tag, nach Freigabe | bei jedem Push |
+
+- Beide lassen sich jeweils über ihre ältere Version installieren.
+- **Verteilung (Änderung zur ursprünglichen Idee):** Die APK liegt in den GitHub Releases statt in
+  Dropbox. Ohne Verschlüsselung könnte ein in GitHub hinterlegtes Dropbox-Token alle Fotos und
+  Befunde lesen. Da das Repository öffentlich ist, braucht die App für Updates gar kein Token.
+- Die App prüft regelmäßig auf neue Versionen, benachrichtigt beide Handys und startet nach
+  Bestätigung die Installation.
+- Die Google-Registrierung (eingeschränkte Verteilung) folgt, kurz bevor sie nötig wird.
+
+## 7. Design
+
+- Dunkles Design mit Grüntönen als Standard, helles wählbar.
+- Startseite: aktuelle SSW, Tage bis zum ET, nächster Termin, offene Fristen, wichtigste Aufgaben.
+
+## 8. Tests in GitHub Actions
+
+- Unit-Tests: SSW- und Fristenberechnung, Sync-Konflikte, Limits, Erinnerungszeiten.
+- Emulator-Tests: Hauptabläufe, Benachrichtigungen, Update von alter auf neue Version.
+- Prüfung von Signatur, App-ID und Versionsnummer jeder APK.
+- Kurze Checkliste für den Test auf den echten Geräten.
+
+## 9. Reihenfolge
+
+1. Termine, Fristen, Besorgungen, Checklisten, Sync, Benachrichtigungen, Updates
+2. Fotos und PDFs
+3. Impfungen und Wachstum
+4. Eventuell: Startbildschirm-Widget
