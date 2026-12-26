@@ -105,7 +105,8 @@ class Prefs(context: Context) {
 
     var refreshToken: String?
         get() = p.getString("token", null)?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
-        set(v) = p.edit { if (v == null) remove("token") else putString("token", Crypto.encrypt(v)) }
+        // Sofort auf die Platte: Geht der Zugang verloren, muss das Handy neu verbunden werden.
+        set(v) = p.edit(commit = true) { if (v == null) remove("token") else putString("token", Crypto.encrypt(v)) }
 
     var lastSync: Long
         get() = p.getLong("lastSync", 0)

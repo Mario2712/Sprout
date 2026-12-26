@@ -141,6 +141,7 @@ class AfterUpdate {
         val expected = InstrumentationRegistry.getArguments().getString("versionCode")!!.toInt()
         assertEquals(expected, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt())
         assertEquals("Bleibt erhalten", context.repo.store.value.records["bleibt"]!![K.TITLE])
-        assertEquals("token-bleibt", context.repo.prefs.refreshToken)
+        assertTrue("Zugang nicht gespeichert", context.getSharedPreferences("sprout", 0).contains("token"))
+        assertEquals("Zugang nicht entschlüsselbar", "token-bleibt", context.repo.prefs.refreshToken)
     }
 }

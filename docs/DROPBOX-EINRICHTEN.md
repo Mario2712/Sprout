@@ -18,5 +18,18 @@ können bei Dropbox leicht abweichen.
    | `DROPBOX_APP_KEY_RELEASE` | App key der ersten App |
    | `DROPBOX_APP_KEY_DEBUG` | App key der Debug-App |
 
+## Eigenen Speicherort wählen
+
+Dropbox legt den Ordner der App beim ersten Verbinden unter `Apps/<Name der App>` an. Du kannst ihn
+danach auf dropbox.com in einen anderen Ordner verschieben, z. B. nach `Persönlich/Baby`. Die App
+arbeitet weiter mit ihm und sieht nach wie vor nur diesen einen Ordner.
+
+- Den ganzen App-Ordner verschieben, nicht nur die Dateien darin.
+- Weder der App-Ordner noch ein Ordner darüber darf in Dropbox freigegeben sein.
+- Die App sieht keine Dateien, die neben dem App-Ordner liegen.
+- Die Datei `sprout.json` nicht umbenennen, verschieben oder bearbeiten.
+
+## Hinweise
+
 Der App key ist nicht geheim: Er steckt in jeder APK und gibt allein keinen Zugriff auf Dateien.
 Die App bleibt im Status „Development“, eine Freigabe durch Dropbox ist nicht nötig.

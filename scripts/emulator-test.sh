@@ -31,7 +31,10 @@ adb shell am start -W -n "$APP/at.sprout.app.MainActivity"; sleep 3
 adb exec-out screencap -p > "$OUT/start.png"
 adb shell pm clear "$APP"
 run DeviceTest
-adb uninstall "$APP"; adb install "$OLD"
-run BeforeUpdate
-adb install -r "$NEW"
-run AfterUpdate -e versionCode "$CODE"
+# Mehrmals, weil sich verlorene Daten beim Beenden der App nur manchmal zeigen
+for _ in 1 2 3; do
+  adb uninstall "$APP"; adb install "$OLD"
+  run BeforeUpdate
+  adb install -r "$NEW"
+  run AfterUpdate -e versionCode "$CODE"
+done
