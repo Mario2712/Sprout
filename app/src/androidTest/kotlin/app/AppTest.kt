@@ -71,14 +71,86 @@ class UiTest {
         // Kalender und Zeitleiste zeigen sie an
         ui.onNodeWithTag("tab-CALENDAR").performClick()
         scrollTo(hasText("Schwangerenuntersuchung 5")).assertExists()
-        ui.onNodeWithText("Zeitleiste").performClick()
+        ui.onNodeWithText("Zeitstrahl").performClick()
         scrollTo(hasText("Schwangerenuntersuchung 5")).assertExists()
+        scrollTo(hasTestTag("today")).assertExists()
+        ui.onNodeWithText("Aufgaben").performScrollTo().performClick()
+        scrollTo(hasText("Papamonat beim Arbeitgeber ankündigen")).assertExists()
+
+        // Impfungen: selbst zu zahlende lassen sich ausplanen
+        ui.onNodeWithTag("tab-EXAMS").performClick()
+        ui.onNodeWithTag("vaccines").performClick()
+        scrollTo(hasText("6-fach-Impfung, 1. Dosis")).assertExists()
+        scrollTo(hasText("FSME (Zecken)")).performClick()
+        ui.onNodeWithTag("field-active").performClick()
+        ui.onNodeWithTag("save").performClick()
+        assertFalse(Catalog.isActive(Catalog.effective(context.repo.store.value)["vac:fsme"]!!))
+
+        // Notfallnummern
+        ui.onNodeWithTag("emergency").performClick()
+        ui.onNodeWithText("144").assertExists()
+        scrollTo(hasText("Hebamme eintragen")).performClick()
+        ui.onNodeWithTag("field-phone").performScrollTo().performTextInput("0123456")
+        ui.onNodeWithTag("save").performClick()
+        scrollTo(hasText("0123456")).assertExists()
+        ui.onNodeWithContentDescription("Zurück").performClick()
+
+        // Startseite: Eintrag anlegen, zuteilen und abhaken
+        ui.onNodeWithTag("tab-HOME").performClick()
+        ui.onNodeWithTag("new").performClick()
+        ui.onNodeWithTag("new-task").performClick()
+        ui.onNodeWithTag("field-title").performTextInput("BBB Aufgabe")
+        ui.onNodeWithTag("field-due").performClick()
+        ui.onNodeWithText("OK").performClick()
+        ui.onNodeWithTag("field-assignee").performScrollTo().performClick()
+        ui.onNodeWithText("Beide").performClick()
+        ui.onNodeWithTag("save").performClick()
+        val task = context.repo.store.value.records.values.single { it[K.TITLE] == "BBB Aufgabe" }
+        assertEquals("Beide", task[K.ASSIGNEE])
+        scrollTo(hasTestTag("todo-${task.id}")).performClick()
+        assertEquals("1", context.repo.store.value.records[task.id]!![K.DONE])
+        scrollTo(hasTestTag("todo-${task.id}")).assertIsOn()
+        scrollTo(hasTestTag("todo-exam:su5")).performClick()
+        assertEquals("done", context.repo.store.value.records["exam:su5"]!![K.STATUS])
 
         // Drehen und Neustart der Ansicht verlieren nichts
         ui.activityRule.scenario.recreate()
         waitFor(hasTestTag("tab-HOME"))
         ui.onNodeWithTag("tab-HOME").performClick()
         ui.onNodeWithTag("ssw").assertExists()
+    }
+}
+
+/** Bilder mit erfundenen Daten, damit man das Aussehen nach jedem Build prüfen kann. */
+class ScreenshotTest {
+    @get:Rule(order = 0) val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun shot(name: String) {
+        ui.waitForIdle()
+        Thread.sleep(500)
+        val full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val small = android.graphics.Bitmap.createScaledBitmap(full, 420, full.height * 420 / full.width, true)
+        java.io.File(context.filesDir, "shot-$name.jpg").outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+    }
+
+    @Test fun bilder() {
+        val today = LocalDate.now()
+        fun add(id: String, type: String, vararg f: Pair<String, String>) = context.repo.edit(id, type, mapOf(*f))
+        context.repo.prefs.myName = "Anna"
+        add("x", Types.TASK, K.TITLE to "Kinderwagen ansehen", K.DUE to "${today.plusDays(3)}", K.ASSIGNEE to "Anna")
+        context.repo.prefs.myName = "Ben"
+        add(SETTINGS_ID, Types.SETTINGS, K.EDD to "${today.plusDays(123)}")
+        add("exam:su2", Types.EXAM, K.STATUS to "done", K.DATE to "${today.minusDays(20)}")
+        add("exam:su3", Types.EXAM, K.STATUS to "booked", K.DATE to "${today.plusDays(4)}", K.TIME to "10:30", K.PLACE to "Ordination", K.COMPANION to "Beide")
+        add("y", Types.TASK, K.TITLE to "Hebamme anrufen", K.DUE to "$today", K.ASSIGNEE to "Ben")
+        ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("ssw")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("ssw").assertTextEquals("23. SSW")
+        shot("start")
+        ui.onNodeWithTag("tab-EXAMS").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
+        ui.onNodeWithTag("tab-CALENDAR").performClick(); ui.onNodeWithText("Zeitstrahl").performClick(); shot("zeitstrahl")
+        ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen")
+        ui.onNodeWithTag("emergency").performClick(); shot("notfall")
     }
 }
 

@@ -122,21 +122,28 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     LaunchedEffect(Unit) { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var emergency by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     LaunchedEffect(requestedTab.value) {
-        requestedTab.value?.let { tab = it; editing = null; requestedTab.value = null }
+        requestedTab.value?.let { tab = it; editing = null; emergency = false; requestedTab.value = null }
     }
 
     editing?.let { e ->
-        RecordEditor(e, items[e.id], timeline) { editing = null }
+        RecordEditor(e, items, timeline) { editing = null }
         return
     }
     val open: (Record) -> Unit = { editing = Editing(it.id, it.type) }
     val add: (Editing) -> Unit = { editing = it }
+    if (emergency) {
+        EmergencyScreen(items, add) { emergency = false }
+        return
+    }
     val visible = remember(items) { items.values.filter { !it.deleted } }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (tab == Tab.HOME) appName() else tab.label) }) },
+        topBar = { TopAppBar(title = { Text(if (tab == Tab.HOME) appName() else tab.label) }, actions = {
+            IconButton({ emergency = true }, Modifier.testTag("emergency")) { Icon(Icons.Default.Call, "Notfallnummern") }
+        }) },
         bottomBar = {
             NavigationBar {
                 Tab.entries.forEach { t ->
@@ -151,7 +158,7 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
         Column(Modifier.padding(pad).consumeWindowInsets(pad)) {
             if (syncError.isNotEmpty()) Banner(syncError)
             when (tab) {
-                Tab.HOME -> HomeScreen(visible, timeline, open) { tab = it }
+                Tab.HOME -> HomeScreen(items, timeline, open, add) { tab = it }
                 Tab.EXAMS -> ExamsScreen(visible, timeline, open)
                 Tab.CALENDAR -> CalendarScreen(visible, timeline, open, add)
                 Tab.LISTS -> ListsScreen(visible, timeline, open, add)

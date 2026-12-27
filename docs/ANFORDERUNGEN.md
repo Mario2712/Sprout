@@ -91,7 +91,12 @@ Status: **Entwurf, wartet auf Freigabe**
 ## 7. Design
 
 - Dunkles Design mit Grüntönen als Standard, helles wählbar.
-- Startseite: aktuelle SSW, Tage bis zum ET, nächster Termin, offene Fristen, wichtigste Aufgaben.
+- Startseite: Fortschrittsring mit SSW und Tagen bis zum ET, nächster Termin, darunter „Diese Woche“ und „Bald“
+  zum Abhaken mit Zuständigkeit (eine Person oder beide).
+- Kalender: Monat oder senkrechter Zeitstrahl mit „Heute“, filterbar.
+- Besorgungen nach Zeitpunkt: vor der Geburt, erste Wochen, ab etwa 6 Monaten, ab etwa 9–12 Monaten.
+- Impfungen mit Zeitfenster und Mindestabstand zur Vordosis, siehe [IMPFUNGEN.md](IMPFUNGEN.md).
+- Notfallnummern ohne Internet, oben rechts auf jeder Seite.
 
 ## 8. Tests in GitHub Actions
 
@@ -104,5 +109,5 @@ Status: **Entwurf, wartet auf Freigabe**
 
 1. Termine, Fristen, Besorgungen, Checklisten, Sync, Benachrichtigungen, Updates
 2. Fotos und PDFs
-3. Impfungen und Wachstum
+3. Wachstum (Impfungen sind seit dem neuen Layout enthalten)
 4. Eventuell: Startbildschirm-Widget

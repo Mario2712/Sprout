@@ -29,7 +29,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH }
+private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH, PERSON }
 
 private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEXT, val options: List<Pair<String, String>> = emptyList())
 
@@ -37,25 +37,29 @@ private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
 
 private val eventSpecs = listOf(
     Spec(K.DATE, "Datum", Kind.DATE), Spec(K.TIME, "Uhrzeit", Kind.TIME), Spec(K.PLACE, "Ort"),
-    Spec(K.DOCTOR, "Arzt/Ärztin"), Spec(K.COMPANION, "Wer geht mit?"),
+    Spec(K.DOCTOR, "Arzt/Ärztin"), Spec(K.COMPANION, "Wer geht mit?", Kind.PERSON),
     Spec(K.QUESTIONS, "Fragen für den Termin", Kind.LONG), Spec(K.NOTE, "Notiz", Kind.LONG),
 )
 
 private fun specs(type: String, id: String): List<Spec> = when (type) {
     Types.EXAM -> buildList {
-        if (Catalog.exam(id)?.optional == true) add(Spec(K.ACTIVE, "Einplanen", Kind.SWITCH))
-        add(Spec(K.STATUS, "Status", Kind.CHOICE, ExamStatus.entries.map { it.key to it.label }))
+        if (Catalog.canSwitchOff(id)) add(Spec(K.ACTIVE, "Einplanen", Kind.SWITCH))
+        val vaccine = Catalog.exam(id)?.vaccine == true
+        val states = ExamStatus.entries.filter { !vaccine || it <= ExamStatus.DONE }
+        add(Spec(K.STATUS, "Status", Kind.CHOICE, states.map { it.key to it.label }))
+        if (vaccine) add(Spec(K.VACCINE, "Impfstoff"))
         addAll(eventSpecs)
     }
     Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.DONE, "Erledigt", Kind.SWITCH)
     Types.SHOPPING -> listOf(
-        Spec(K.TITLE, "Was?"), Spec(K.GROUP, "Kategorie"), Spec(K.PRICE, "Preis in €", Kind.MONEY),
-        Spec(K.PRIORITY, "Priorität", Kind.CHOICE, options("Hoch", "Normal", "Niedrig")), Spec(K.ASSIGNEE, "Wer kümmert sich?"),
+        Spec(K.TITLE, "Was?"), Spec(K.PHASE, "Gebraucht ab", Kind.CHOICE, listOf("" to "–") + Phase.entries.map { it.key to it.label }),
+        Spec(K.GROUP, "Kategorie"), Spec(K.PRICE, "Preis in €", Kind.MONEY),
+        Spec(K.PRIORITY, "Priorität", Kind.CHOICE, options("Hoch", "Normal", "Niedrig")), Spec(K.ASSIGNEE, "Wer kümmert sich?", Kind.PERSON),
         Spec(K.ORIGIN, "Herkunft", Kind.CHOICE, options("Neu", "Gebraucht", "Geliehen", "Geschenkt")),
         Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.LINK, "Link", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG), Spec(K.DONE, "Erledigt", Kind.SWITCH),
     )
     Types.TASK -> listOf(
-        Spec(K.TITLE, "Aufgabe"), Spec(K.GROUP, "Liste"), Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.ASSIGNEE, "Wer kümmert sich?"),
+        Spec(K.TITLE, "Aufgabe"), Spec(K.GROUP, "Liste"), Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.ASSIGNEE, "Wer kümmert sich?", Kind.PERSON),
         Spec(K.NOTE, "Notiz", Kind.LONG), Spec(K.LINK, "Link", Kind.LINK), Spec(K.DONE, "Erledigt", Kind.SWITCH),
     )
     Types.CONTACT -> listOf(
@@ -69,8 +73,9 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordEditor(e: Editing, record: Record?, t: Timeline, close: () -> Unit) {
+fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () -> Unit) {
     val context = LocalContext.current
+    val record = items[e.id]
     val specs = remember(e) { specs(e.type, e.id) }
     // Regeln wie „E-56“ als Datum zeigen; gespeichert wird nur, was sich gegenüber dieser Anzeige ändert.
     val initial = remember(e) {
@@ -118,7 +123,7 @@ fun RecordEditor(e: Editing, record: Record?, t: Timeline, close: () -> Unit) {
         ) {
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             Catalog.exam(e.id)?.let { def ->
-                Text(examText(record ?: Record(e.id, e.type), t))
+                Text(examText(record ?: Record(e.id, e.type), t, items))
                 if (def.kbg) Text("Voraussetzung für das Kinderbetreuungsgeld in voller Höhe.", color = MaterialTheme.colorScheme.primary)
                 if (def.info.isNotEmpty()) Text(def.info)
             }
@@ -175,6 +180,10 @@ private fun FieldInput(s: Spec, value: String, set: (String) -> Unit) {
         }
         Kind.TIME -> PickerField(s.label, value, { set("") }, tag) { dismiss -> TimeDialog(value, dismiss) { set(it); dismiss() } }
         Kind.CHOICE -> ChoiceField(s.label, s.options, value, tag, set)
+        Kind.PERSON -> {
+            val names = remember { (people(context.repo.store.value.records.values) + context.repo.prefs.myName).filter { it.isNotBlank() }.distinct() }
+            ChoiceField(s.label, listOf("" to "–") + names.map { it to it } + (BOTH to BOTH), value, tag, set)
+        }
         Kind.LINK -> Column {
             OutlinedTextField(value, set, tag, label = { Text(s.label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             if (value.isNotBlank()) TextButton({

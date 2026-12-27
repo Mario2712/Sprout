@@ -22,7 +22,7 @@ object Reminders {
         return items.values.filter { !it.deleted }.flatMap { r ->
             when (r.type) {
                 Types.EXAM -> when (ExamStatus.of(r[K.STATUS])) {
-                    ExamStatus.OPEN -> if (prefs.deadlines) examDeadline(r, timeline) else emptyList()
+                    ExamStatus.OPEN -> if (prefs.deadlines) examDeadline(r, timeline, items) else emptyList()
                     ExamStatus.BOOKED -> if (prefs.appointments) appointment(r, prefs) else emptyList()
                     else -> emptyList()
                 }
@@ -32,18 +32,28 @@ object Reminders {
                     if (prefs.deadlines && r[K.DONE] != "1") taskDue(r, timeline) else emptyList()
                 else -> emptyList()
             }
-        }.map { it.copy(at = outsideQuiet(it.at, prefs)) }.sortedBy { it.at }
+        }.plus(if (prefs.deadlines) shopping(items.values, timeline) else emptyList()).map { it.copy(at = outsideQuiet(it.at, prefs)) }.sortedBy { it.at }
     }
 
-    private fun examDeadline(r: Record, timeline: Timeline?): List<Reminder> {
+    private fun examDeadline(r: Record, timeline: Timeline?, items: Map<String, Record>): List<Reminder> {
         if (!Catalog.isActive(r)) return emptyList()
-        val span = Catalog.exam(r.id)?.span ?: return emptyList()
-        val w = timeline?.resolve(span) ?: return emptyList()
+        val def = Catalog.exam(r.id) ?: return emptyList()
+        val w = Catalog.window(def, timeline ?: return emptyList(), items)
         // Vor der Geburt sind Fenster des Kindes nur geschätzt: noch nicht erinnern.
-        if (w.estimated || span == Span.UntilFirstBirthday) return emptyList()
+        if (w.estimated || def.span == Span.UntilFirstBirthday) return emptyList()
         val before = listOf(14L, 7L, 2L).filter { w.end.minusDays(it) > w.start }
         return listOf(at(r, "start", w.start, "Ab heute möglich, bis ${w.end.de()}")) +
             before.map { at(r, "end-$it", w.end.minusDays(it), "Noch $it Tage Zeit, bis ${w.end.de()}") }
+    }
+
+    /** Ein Hinweis je Phase, nicht einer je Besorgung. */
+    private fun shopping(items: Collection<Record>, timeline: Timeline?): List<Reminder> = Phase.entries.mapNotNull { p ->
+        if (p.from.startsWith("B") && timeline?.birth == null) return@mapNotNull null
+        val day = timeline?.due(p.from) ?: return@mapNotNull null
+        val open = items.filter { it.type == Types.SHOPPING && !it.deleted && it[K.DONE] != "1" && it[K.PHASE] == p.key }
+        if (open.isEmpty()) return@mapNotNull null
+        val names = open.take(3).joinToString { it[K.TITLE] } + if (open.size > 3) " und mehr" else ""
+        Reminder("phase:${p.key}/$day", day.atTime(MORNING), "phase:${p.key}", "Besorgungen: ${p.label}", names)
     }
 
     private fun taskDue(r: Record, timeline: Timeline?): List<Reminder> {

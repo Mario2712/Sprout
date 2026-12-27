@@ -1,27 +1,30 @@
 package at.sprout.app
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -34,7 +37,6 @@ import at.sprout.core.*
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.GERMAN)
@@ -83,86 +85,51 @@ private fun RowCard(title: String, sub: String, onClick: () -> Unit, highlight: 
     }
 }
 
-private fun eventText(r: Record) = listOfNotNull(
+fun eventText(r: Record) = listOfNotNull(
     r.date()?.let { "${it.format(weekday)} ${it.de()}" }, r[K.TIME].ifBlank { null }, r[K.PLACE].ifBlank { null },
 ).joinToString(" · ")
 
-fun examText(r: Record, t: Timeline): String {
+fun examText(r: Record, t: Timeline, items: Map<String, Record>): String {
     val status = ExamStatus.of(r[K.STATUS])
     val def = Catalog.exam(r.id) ?: return status.label
-    val w = t.resolve(def.span)
+    val w = Catalog.window(def, t, items)
     val window = "${def.span.label}: ${w.start.de()} – ${w.end.de()}" + if (w.estimated) " (geschätzt)" else ""
     val booked = if (status == ExamStatus.BOOKED) eventText(r) else ""
     return listOf(window, if (booked.isEmpty()) status.label else "${status.label}: $booked").joinToString("\n")
 }
 
-// ---------- Start ----------
-
-@Composable
-fun HomeScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, go: (Tab) -> Unit) {
-    val today = rememberToday()
-    val next = items.filter { it.isEvent && (it.date() ?: LocalDate.MIN) >= today && it[K.DONE] != "1" }
-        .filter { it.type != Types.EXAM || ExamStatus.of(it[K.STATUS]) <= ExamStatus.BOOKED }
-        .sortedBy { it[K.DATE] + it[K.TIME] }.take(3)
-    val deadlines = openExams(items, t, today).take(4)
-    val tasks = items.filter { it.type == Types.TASK && it[K.DONE] != "1" }
-        .mapNotNull { r -> taskDue(r, t)?.let { r to it } }.sortedBy { it.second }.take(3)
-
-    ScreenList {
-        item {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(20.dp)) {
-                    val birth = t.birth
-                    if (birth == null) {
-                        Text("${t.week(today)}. SSW", Modifier.testTag("ssw"), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        val left = t.daysToGo(today)
-                        Text("Heute ${t.weekPlusDay(today)} · " + if (left >= 0) "noch $left Tage" else "${-left} Tage über dem Termin")
-                        LinearProgressIndicator({ (t.gestationDays(today) / 280f).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(vertical = 12.dp))
-                        Text("Errechneter Termin: ${t.edd.de()}")
-                    } else {
-                        val days = ChronoUnit.DAYS.between(birth, today)
-                        Text(if (days < 84) "${days / 7 + 1}. Lebenswoche" else "${ChronoUnit.MONTHS.between(birth, today) + 1}. Lebensmonat",
-                            style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                        Text("Geboren am ${birth.de()}")
-                    }
-                }
-            }
-        }
-        item { Header("Nächste Termine") }
-        if (next.isEmpty()) item { RowCard("Noch kein Termin eingetragen", "Zum Kalender", { go(Tab.CALENDAR) }) }
-        items(next, { "n" + it.id }) { RowCard(it[K.TITLE], eventText(it), { open(it) }) }
-        item { Header("Offene Untersuchungen") }
-        items(deadlines, { "d" + it.id }) { r ->
-            RowCard(r[K.TITLE], examText(r, t), { open(r) }, highlight = t.resolve(Catalog.exam(r.id)!!.span).contains(today))
-        }
-        if (tasks.isNotEmpty()) {
-            item { Header("Behörden & Aufgaben") }
-            items(tasks, { "t" + it.first.id }) { (r, d) -> RowCard(r[K.TITLE], "Bis ${d.de()}", { open(r) }) }
-        }
-    }
-}
-
-private fun openExams(items: List<Record>, t: Timeline, today: LocalDate) = items
-    .filter { it.type == Types.EXAM && ExamStatus.of(it[K.STATUS]) == ExamStatus.OPEN && Catalog.isActive(it) && Catalog.exam(it.id) != null }
-    .filter { t.resolve(Catalog.exam(it.id)!!.span).end >= today }
-    .sortedBy { t.resolve(Catalog.exam(it.id)!!.span).end }
-
 fun taskDue(r: Record, t: Timeline): LocalDate? = r[K.DUE].takeIf { it.isNotBlank() }?.let(t::due)
 
 // ---------- Vorsorge ----------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit) {
+    var vaccines by rememberSaveable { mutableStateOf(false) }
+    Column {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            SegmentedButton(!vaccines, { vaccines = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Untersuchungen") }
+            SegmentedButton(vaccines, { vaccines = true }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("vaccines")) { Text("Impfungen") }
+        }
+        key(vaccines) { ExamList(items, t, vaccines, open) }
+    }
+}
+
+@Composable
+private fun ExamList(items: List<Record>, t: Timeline, vaccines: Boolean, open: (Record) -> Unit) {
     val byId = items.associateBy { it.id }
     val today = rememberToday()
-    val groups = listOf(
+    val groups = if (vaccines) listOf(
+        "Vor der Geburt" to Catalog.vaccines.filter { !it.child },
+        "Fürs Baby" to Catalog.vaccines.filter { it.child },
+    ) else listOf(
         "Schwangerschaft" to Catalog.exams.filter { !it.child && !it.optional },
         "Optional (Selbstzahler)" to Catalog.exams.filter { it.optional },
         "Kind" to Catalog.exams.filter { it.child },
     )
-    val own = items.filter { it.type == Types.EXAM && Catalog.exam(it.id) == null }
+    val own = if (vaccines) emptyList() else items.filter { it.type == Types.EXAM && Catalog.exam(it.id) == null }
     ScreenList {
-        item {
+        if (!vaccines) item {
             val kbg = Catalog.exams.filter { it.kbg }
             val done = kbg.count { ExamStatus.of(byId[it.id]?.get(K.STATUS).orEmpty()) >= ExamStatus.DONE }
             Text("Fürs Kinderbetreuungsgeld: $done von ${kbg.size} durchgeführt", Modifier.padding(vertical = 8.dp).testTag("kbg"))
@@ -175,9 +142,14 @@ fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit) {
                 val status = ExamStatus.of(r[K.STATUS])
                 RowCard(
                     r[K.TITLE] + if (def.kbg) "  €" else "",
-                    if (off) "Nicht eingeplant · ${def.span.label}" else examText(r, t),
+                    if (off) "Nicht eingeplant · ${def.span.label}" else examText(r, t, byId) + when {
+                        !def.vaccine -> ""
+                        def.free == true -> " · kostenfrei"
+                        def.free == false -> " · selbst zu zahlen"
+                        else -> " · Kosten erfragen"
+                    },
                     { open(r) },
-                    highlight = !off && status == ExamStatus.OPEN && t.resolve(def.span).contains(today),
+                    highlight = !off && status == ExamStatus.OPEN && Catalog.window(def, t, byId).contains(today),
                     done = status >= ExamStatus.DONE,
                 )
             }
@@ -186,7 +158,8 @@ fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit) {
             item { Header("Eigene") }
             items(own, { it.id }) { RowCard(it[K.TITLE], eventText(it), { open(it) }) }
         }
-        item { Text("€ = Voraussetzung für das Kinderbetreuungsgeld in voller Höhe. Verbindlich ist, was eure Ordination und die Krankenkasse sagen.", style = MaterialTheme.typography.bodySmall) }
+        item { Text(if (vaccines) "Nach dem Impfplan Österreich 2026/2027. Was für euer Kind gilt, entscheidet die Ärztin oder der Arzt."
+            else "€ = Voraussetzung für das Kinderbetreuungsgeld in voller Höhe. Verbindlich ist, was eure Ordination und die Krankenkasse sagen.", style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -202,9 +175,9 @@ fun CalendarScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add
         Column {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 SegmentedButton(!timelineView, { timelineView = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Monat") }
-                SegmentedButton(timelineView, { timelineView = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Zeitleiste") }
+                SegmentedButton(timelineView, { timelineView = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Zeitstrahl") }
             }
-            if (timelineView) TimelineView(items, t, today, open)
+            if (timelineView) PathView(items.associateBy { it.id }, t, today, open)
             else MonthView(items, today, LocalDate.parse(selected), { selected = "$it" }, open)
         }
         AddButton { add(Editing(newId(), Types.APPOINTMENT, mapOf(K.DATE to if (timelineView) "$today" else selected))) }
@@ -257,35 +230,72 @@ private fun MonthView(items: List<Record>, today: LocalDate, selected: LocalDate
     }
 }
 
+private enum class PathFilter(val label: String) { ALL("Alles"), EXAMS("Untersuchungen"), VACCINES("Impfungen"), TASKS("Aufgaben") }
+
+private fun PathFilter.matches(r: Record): Boolean {
+    val vaccine = Catalog.exam(r.id)?.vaccine == true
+    return when (this) {
+        PathFilter.ALL -> true
+        PathFilter.EXAMS -> r.type == Types.EXAM && !vaccine
+        PathFilter.VACCINES -> vaccine
+        PathFilter.TASKS -> r.type == Types.TASK || r.type == Types.SHOPPING
+    }
+}
+
 @Composable
-private fun TimelineView(items: List<Record>, t: Timeline, today: LocalDate, open: (Record) -> Unit) {
-    val byId = items.associateBy { it.id }
-    val child = t.birth != null
-    val rows = Catalog.exams.filter { it.child == child && it.span != Span.UntilFirstBirthday && it.id in byId && Catalog.isActive(byId.getValue(it.id)) }
-        .map { byId.getValue(it.id) to t.resolve(it.span) }.sortedBy { it.second.start }
-    val from = t.birth ?: t.lmp
-    val total = if (child) ChronoUnit.DAYS.between(from, from.plusMonths(62)) else 280L
-    fun pos(d: LocalDate) = (ChronoUnit.DAYS.between(from, d).toFloat() / total).coerceIn(0f, 1f)
-    val bar = MaterialTheme.colorScheme.primary
-    val doneBar = MaterialTheme.colorScheme.outline
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val now = MaterialTheme.colorScheme.onSurface
-    ScreenList {
-        item { Text(if (child) "Geburt bis 5. Geburtstag, Strich = heute" else "SSW 1 bis 40, Strich = heute", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall) }
-        items(rows, { it.first.id }) { (r, w) ->
-            Column(Modifier.fillMaxWidth().clickable { open(r) }.padding(vertical = 4.dp)) {
-                Text(r[K.TITLE], style = MaterialTheme.typography.bodyMedium)
-                Text("${w.start.de()} – ${w.end.de()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Canvas(Modifier.fillMaxWidth().height(14.dp).padding(top = 4.dp)) {
-                    val r4 = CornerRadius(size.height / 2)
-                    drawRoundRect(track, cornerRadius = r4)
-                    val a = pos(w.start) * size.width
-                    val b = pos(w.end.plusDays(1)) * size.width
-                    drawRoundRect(if (ExamStatus.of(r[K.STATUS]) >= ExamStatus.DONE) doneBar else bar, Offset(a, 0f), Size(maxOf(b - a, size.height), size.height), r4)
-                    val x = pos(today) * size.width
-                    drawLine(now, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
-                }
-            }
+private fun PathView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (Record) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf(PathFilter.ALL) }
+    val path = remember(items, filter) { Agenda.path(items, t).filter { filter.matches(it.record) } }
+    // null steht für „Heute“
+    val now = path.indexOfFirst { it.date >= today }.let { if (it < 0) path.size else it }
+    val rows: List<Entry?> = path.take(now) + null + path.drop(now)
+    LazyRow(contentPadding = PaddingValues(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(PathFilter.entries) { f -> FilterChip(f == filter, { filter = f }, { Text(f.label) }) }
+    }
+    key(filter) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("list"), rememberLazyListState((now - 1).coerceAtLeast(0)),
+            contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp),
+        ) {
+            items(rows, { it?.record?.id ?: "today" }) { e -> if (e == null) TodayRow(t, today) else PathRow(e, today) { open(e.record) } }
+        }
+    }
+}
+
+private val pathX = 84.dp
+
+@Composable
+private fun Modifier.pathLine(): Modifier {
+    val color = MaterialTheme.colorScheme.surfaceVariant
+    return drawBehind { drawLine(color, Offset(pathX.toPx(), 0f), Offset(pathX.toPx(), size.height), 4.dp.toPx()) }
+}
+
+@Composable
+private fun TodayRow(t: Timeline, today: LocalDate) = Row(
+    Modifier.fillMaxWidth().pathLine().padding(vertical = 12.dp).testTag("today"), verticalAlignment = Alignment.CenterVertically,
+) {
+    Text("Heute", Modifier.width(64.dp), textAlign = TextAlign.End, fontWeight = FontWeight.Bold)
+    Box(Modifier.padding(horizontal = 8.dp).size(24.dp, 4.dp).background(MaterialTheme.colorScheme.onSurface))
+    HorizontalDivider(Modifier.weight(1f))
+    if (t.birth == null) Text(t.weekPlusDay(today), Modifier.padding(start = 8.dp))
+}
+
+@Composable
+private fun PathRow(e: Entry, today: LocalDate, onClick: () -> Unit) {
+    val event = e.kind == Entry.Kind.EVENT && !e.done
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).pathLine().padding(vertical = 10.dp)) {
+        Text((if (e.until != null && !e.done) "ab " else "") + "${e.date.dayOfMonth}.${e.date.monthValue}." +
+            if (e.date.year != today.year) "\n${e.date.year}" else "",
+            Modifier.width(64.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        Box(Modifier.padding(horizontal = 10.dp).size(20.dp).clip(CircleShape)
+            .background(if (event) scheme.primary else if (e.done) scheme.surfaceVariant else scheme.surface)
+            .border(if (event || e.done) 0.dp else 3.dp, if (event || e.done) Color.Transparent else scheme.outline, CircleShape), Alignment.Center) {
+            if (e.done) Icon(Icons.Default.Check, null, Modifier.size(14.dp))
+        }
+        Column(Modifier.weight(1f).then(if (event) Modifier.clip(RoundedCornerShape(16.dp)).background(scheme.primaryContainer).padding(12.dp) else Modifier)) {
+            Text(e.record[K.TITLE], style = MaterialTheme.typography.bodyLarge, color = if (event) scheme.onPrimaryContainer else if (e.done) scheme.onSurfaceVariant else scheme.onSurface)
+            Text(entryText(e, today), style = MaterialTheme.typography.bodyMedium, color = if (event) scheme.onPrimaryContainer else scheme.onSurfaceVariant)
         }
     }
 }
@@ -315,7 +325,12 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
                         Modifier.padding(top = 12.dp).testTag("budget"))
                 }
                 if (tab == ListTab.NAMES && rows.isEmpty()) item { Text("Noch keine Namen gesammelt.", Modifier.padding(top = 16.dp)) }
-                rows.groupBy { it[K.GROUP].ifBlank { if (tab == ListTab.NAMES) "" else "Sonstiges" } }.forEach { (g, list) ->
+                val groups = if (tab == ListTab.SHOPPING) {
+                    // Nach Zeitpunkt; Eigenes ohne Angabe steht oben.
+                    rows.groupBy { Phase.of(it[K.PHASE]) }.toList().sortedBy { it.first?.ordinal ?: -1 }
+                        .associate { (p, list) -> (p?.label ?: "Ohne Zeitpunkt") to list }
+                } else rows.groupBy { it[K.GROUP].ifBlank { if (tab == ListTab.NAMES) "" else "Sonstiges" } }
+                groups.forEach { (g, list) ->
                     if (g.isNotEmpty()) item("g$g") { Header(g) }
                     items(list.sortedWith(compareBy({ it[K.DONE] == "1" }, { it[K.PRIORITY] != "Hoch" }, { taskDue(it, t) ?: LocalDate.MAX }, { it[K.TITLE] })), { it.id }) { r ->
                         val done = r[K.DONE] == "1"
@@ -325,6 +340,7 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
                                 "Wichtig".takeIf { r[K.PRIORITY] == "Hoch" },
                                 taskDue(r, t)?.let { "Bis ${it.de()}" },
                                 r[K.ASSIGNEE].ifBlank { null },
+                                r[K.GROUP].takeIf { tab == ListTab.SHOPPING && it.isNotBlank() },
                                 r[K.ORIGIN].ifBlank { null },
                                 price(r[K.PRICE]).takeIf { it > 0 }?.let(::euro),
                             ).joinToString(" · "),

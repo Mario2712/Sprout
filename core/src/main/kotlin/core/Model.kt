@@ -60,6 +60,8 @@ object K {
     const val PHONE = "phone"
     const val EDD = "edd"
     const val BIRTH = "birth"
+    const val PHASE = "phase"
+    const val VACCINE = "vaccine"
 }
 
 object Types {
@@ -74,6 +76,11 @@ object Types {
 }
 
 const val SETTINGS_ID = "settings"
+
+/** Namen aller, die schon etwas eingetragen haben. */
+fun people(records: Collection<Record>): List<String> = records.asSequence()
+    .flatMap { it.fields.values }.filter { it.t > 0 }.map { it.by.substringBefore('|').trim() }
+    .filter { it.isNotEmpty() }.distinct().sorted().toList()
 
 enum class ExamStatus(val key: String, val label: String) {
     OPEN("", "Offen"),

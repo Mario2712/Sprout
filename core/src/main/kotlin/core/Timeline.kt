@@ -29,7 +29,25 @@ data class Timeline(val edd: LocalDate, val birth: LocalDate? = null) {
         is Span.LifeWeek -> Window(base.plusDays((span.from - 1) * 7L), base.plusDays(span.to * 7L - 1), birth == null)
         is Span.LifeMonth ->
             Window(base.plusMonths(span.from - 1L), base.plusMonths(span.to.toLong()).minusDays(1), birth == null)
+        is Span.WeekToMonth ->
+            Window(base.plusDays((span.week - 1) * 7L), base.plusMonths(span.month.toLong()).minusDays(1), birth == null)
+        Span.Rsv -> if (base.monthValue in 4..9) {
+            Window(LocalDate.of(base.year, 10, 1), LocalDate.of(base.year, 11, 30), birth == null)
+        } else {
+            Window(base, base.plusDays(6), birth == null)
+        }
+        is Span.Flu -> flu(base.plusMonths(6)).let {
+            Window(it.start.plusDays(span.shift.toLong()), it.end.plusDays(span.shift.toLong()), birth == null)
+        }
         Span.UntilFirstBirthday -> Window(lmp, base.plusYears(1).minusDays(1), birth == null)
+    }
+
+    /** Erste Grippesaison (Oktober bis Februar) ab dem Alter von 6 Monaten. */
+    private fun flu(from: LocalDate): Window {
+        val start = if (from.monthValue in 3..9) LocalDate.of(from.year, 10, 1) else from
+        if (start.monthValue == 10) return Window(start, LocalDate.of(start.year, 11, 30))
+        val end = LocalDate.of(if (start.monthValue > 10) start.year + 1 else start.year, 3, 1).minusDays(1)
+        return Window(start, end)
     }
 
     /** Fälligkeit: „2027-01-31“, „E-56“ (Tage ab errechnetem Termin) oder „B+182“ (Tage ab Geburt). */
@@ -66,6 +84,19 @@ sealed interface Span {
 
     data class LifeMonth(val from: Int, val to: Int) : Span {
         override val label get() = "$from.–$to. Lebensmonat"
+    }
+
+    data class WeekToMonth(val week: Int, val month: Int) : Span {
+        override val label get() = "$week. Lebenswoche bis Ende $month. Lebensmonat"
+    }
+
+    /** Geburt Oktober bis März: erste Lebenswoche, sonst vor der ersten RSV-Saison */
+    data object Rsv : Span {
+        override val label get() = "Rund um die erste RSV-Saison"
+    }
+
+    data class Flu(val shift: Int = 0) : Span {
+        override val label get() = "Herbst/Winter ab dem 7. Lebensmonat"
     }
 
     data object UntilFirstBirthday : Span {
