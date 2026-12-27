@@ -74,6 +74,27 @@ class SyncTest {
         assertEquals(1, r.uploads)
     }
 
+    @Test fun `alte Datei wird einmal uebernommen und nie veraendert`() {
+        val files = mutableMapOf<String, ByteArray>()
+        val remote = object : RemoteStore {
+            override fun download(path: String) = files[path]?.let { RemoteFile(it, "${it.contentHashCode()}") }
+            override fun upload(path: String, bytes: ByteArray, rev: String?) =
+                (rev == files[path]?.let { "${it.contentHashCode()}" }).also { if (it) files[path] = bytes }
+        }
+        val old = StoreCodec.encode(edit(Store(), "alt", "A")).toByteArray()
+        files["/alt.json"] = old
+        val sync = Sync(remote, "/Debug/neu.json", "/alt.json") { 10 }
+        // Auch ein neues Handy ohne eigene Daten zieht um
+        assertEquals(setOf("alt"), sync.run(Store()).records.keys)
+        assertContentEquals(old, files["/alt.json"])
+        // Danach zählt nur noch die neue Datei
+        files["/alt.json"] = StoreCodec.encode(edit(Store(), "zu spät", "B")).toByteArray()
+        assertEquals(setOf("alt", "b"), sync.run(edit(Store(), "b", "B")).records.keys)
+        assertEquals(setOf("alt", "b"), Sync(remote, "/Debug/neu.json") { 10 }.run(Store()).records.keys)
+        // Release liest keine Testdaten
+        assertEquals(Store(), Sync(remote, "/Release/neu.json") { 10 }.run(Store()))
+    }
+
     @Test fun `Ordnereingaben werden vereinheitlicht`() {
         for (s in listOf("Eltern/Größe", "/Eltern/Größe/", " Eltern / Größe ", "Eltern\\Größe")) assertEquals("/Eltern/Größe", dropboxFolder(s))
         assertEquals("", dropboxFolder(" / "))
@@ -96,12 +117,12 @@ class SyncTest {
         server.start()
         try {
             val h = "http://127.0.0.1:${server.address.port}"
-            val sync = Sync(DropboxClient("k", "r", "/Eltern/Größe", h, h), "/x.json") { 10 }
+            val sync = Sync(DropboxClient("k", "r", "/Eltern/Größe", h, h), "/Debug/x.json") { 10 }
             assertFailsWith<FolderMissingException> { sync.run(edit(Store(), "a", "A")) }
-            assertTrue("/Eltern/Größe" in checked)
+            assertEquals("""{"path":"/Eltern/Größe"}""", checked, "geprüft wird der eingestellte Ordner, nicht der Unterordner")
             exists = true
             sync.run(edit(Store(), "a", "A"))
-            assertTrue(args.last().contains("/Eltern/Gr\\u00f6\\u00dfe/x.json") && args.all { a -> a.all { it.code < 127 } }, args.last())
+            assertTrue(args.last().contains("/Eltern/Gr\\u00f6\\u00dfe/Debug/x.json") && args.all { a -> a.all { it.code < 127 } }, args.last())
         } finally {
             server.stop(0)
         }

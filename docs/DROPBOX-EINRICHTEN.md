@@ -30,7 +30,9 @@ können bei Dropbox leicht abweichen.
    den Ordner eintragen, wie er im **eigenen** Konto heißt, meist nur `Baby`. Dann mit dem eigenen
    Dropbox-Konto anmelden.
 
-Die Dateien `sprout.json` und `sprout-debug.json` nicht umbenennen, verschieben oder bearbeiten.
+Darin legt die App selbst einen Unterordner an: `Debug` für „Sprout Debug“, `Release` für „Sprout“.
+In der App nur den gemeinsamen Ordner eintragen, nicht den Unterordner.
+Die Unterordner und ihre Dateien nicht umbenennen, verschieben oder bearbeiten.
 
 **Handy verloren:** Auf dropbox.com im betroffenen Konto unter den verbundenen Apps Sprout trennen.
 

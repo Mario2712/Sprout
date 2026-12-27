@@ -166,7 +166,7 @@ private fun DropboxSection(joining: Boolean = false) {
             return@Column
         }
         OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth().testTag("folder"), label = { Text("Ordner in der Dropbox") },
-            supportingText = { Text("So, wie er in deiner Dropbox heißt, z. B. Familie/Baby. Er muss schon existieren.") })
+            supportingText = { Text("So, wie er in deiner Dropbox heißt, z. B. Familie/Baby. Er muss schon existieren. Den Unterordner ${if (BuildConfig.DEBUG) "Debug" else "Release"} legt die App selbst an.") })
         if (connected) {
             if (dropboxFolder(folder) != repo.prefs.folder) {
                 Button({ background("Ordner übernommen.") { repo.prefs.folder = folder; sync() } }, enabled = !busy) { Text("Ordner übernehmen") }

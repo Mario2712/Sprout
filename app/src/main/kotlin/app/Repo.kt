@@ -73,7 +73,7 @@ class Repo(private val context: Context) {
         val token = prefs.refreshToken ?: return emptyList()
         try {
             val before = _store.value
-            val merged = Sync(DropboxClient(BuildConfig.DROPBOX_APP_KEY, token, prefs.folder), REMOTE_FILE).run(before)
+            val merged = Sync(DropboxClient(BuildConfig.DROPBOX_APP_KEY, token, prefs.folder), REMOTE_FILE, LEGACY_FILE).run(before)
             // Inzwischen kann hier weitergetippt worden sein, daher nochmals zusammenführen.
             val after = change { Merge.stores(it, merged) }
             ReminderScheduler.run(context)
@@ -105,8 +105,11 @@ class Repo(private val context: Context) {
     }
 
     private companion object {
-        // Eigener Dateiname, damit Tests im selben Ordner nie die echten Daten berühren.
-        val REMOTE_FILE = if (BuildConfig.DEBUG) "/sprout-debug.json" else "/sprout.json"
+        // Eigener Unterordner, damit Tests nie die echten Daten berühren. Dropbox legt ihn beim ersten Hochladen an.
+        val REMOTE_FILE = if (BuildConfig.DEBUG) "/Debug/sprout.json" else "/Release/sprout.json"
+
+        // Bis 0.7.0 lagen die Testdaten direkt im eingestellten Ordner.
+        val LEGACY_FILE = if (BuildConfig.DEBUG) "/sprout-debug.json" else null
     }
 }
 
