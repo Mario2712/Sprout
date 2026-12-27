@@ -129,7 +129,7 @@ class ScreenshotTest {
 
     private fun shot(name: String) {
         ui.waitForIdle()
-        Thread.sleep(500)
+        Thread.sleep(2500) // bis der Emulator das Bild wirklich gezeichnet hat
         val full = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         val small = android.graphics.Bitmap.createScaledBitmap(full, 420, full.height * 420 / full.width, true)
         java.io.File(context.filesDir, "shot-$name.jpg").outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
