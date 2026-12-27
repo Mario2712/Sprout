@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,6 +123,8 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     LaunchedEffect(Unit) { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    // Merkt sich je Bereich Ansicht und Position, auch während ein Eintrag bearbeitet wird.
+    val views = rememberSaveableStateHolder()
     var emergency by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     LaunchedEffect(requestedTab.value) {
@@ -157,13 +160,13 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     ) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad)) {
             if (syncError.isNotEmpty()) Banner(syncError)
-            when (tab) {
+            views.SaveableStateProvider(tab.name) { when (tab) {
                 Tab.HOME -> HomeScreen(items, timeline, open, add) { tab = it }
                 Tab.EXAMS -> ExamsScreen(visible, timeline, open)
                 Tab.CALENDAR -> CalendarScreen(visible, timeline, open, add)
                 Tab.LISTS -> ListsScreen(visible, timeline, open, add)
                 Tab.MORE -> MoreScreen(items, timeline, open, add, light, setLight)
-            }
+            } }
         }
     }
 }

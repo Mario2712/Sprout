@@ -85,6 +85,7 @@ class UiTest {
         ui.onNodeWithTag("field-active").performClick()
         ui.onNodeWithTag("save").performClick()
         assertFalse(Catalog.isActive(Catalog.effective(context.repo.store.value)["vac:fsme"]!!))
+        scrollTo(hasText("FSME (Zecken)")).assertExists() // weiterhin bei den Impfungen
 
         // Notfallnummern
         ui.onNodeWithTag("emergency").performClick()
@@ -117,7 +118,7 @@ class UiTest {
         ui.activityRule.scenario.recreate()
         waitFor(hasTestTag("tab-HOME"))
         ui.onNodeWithTag("tab-HOME").performClick()
-        ui.onNodeWithTag("ssw").assertExists()
+        scrollTo(hasTestTag("ssw")).assertExists()
     }
 }
 
