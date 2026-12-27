@@ -1,7 +1,7 @@
 # Impfungen in der App
 
-Quelle: [Impfplan Österreich 2026/2027, Version 1.0 vom 17.9.2026](https://www.sozialministerium.gv.at/Themen/Gesundheit/Impfen/impfplan.html).
-Seit 14.10.2026 gibt es Version 1.1; sie ist hier noch **nicht** abgeglichen. Verbindlich ist die ärztliche Beratung.
+Quelle: [Impfplan Österreich 2026/2027, Version 1.1 vom 14.10.2026](https://www.sozialministerium.gv.at/Themen/Gesundheit/Impfen/impfplan.html).
+Verbindlich ist die ärztliche Beratung.
 
 | Impfung | Zeitfenster in der App | Abstand zur Vordosis | Kostenfrei |
 |---|---|---|---|
