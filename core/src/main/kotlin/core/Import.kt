@@ -11,7 +11,11 @@ object Import {
     const val MAX_BYTES = 1024 * 1024
 
     @Serializable
-    data class Item(val id: String, val type: String, val fields: Map<String, String>)
+    data class Item(
+        val id: String, val type: String, val fields: Map<String, String>,
+        /** Frühere Importwerte: Steht noch genau das im Feld, darf der neue Wert es ersetzen. */
+        val was: Map<String, String> = emptyMap(),
+    )
 
     @Serializable
     private data class Doc(val sproutImport: Int, val entries: List<Item>)
@@ -71,7 +75,7 @@ object Import {
         if (old != null && (old.deleted || old.type != i.type)) return@mapNotNull null
         val shown = Catalog.base[i.id]
         // Eigene Eingaben haben Vorrang, auch ein bewusst geleertes Feld.
-        val changes = i.fields.filter { (k, v) -> old?.fields?.containsKey(k) != true && shown?.get(k).orEmpty() != v }
+        val changes = i.fields.filter { (k, v) -> (old?.fields?.containsKey(k) != true || i.was[k] == old[k]) && (old?.get(k) ?: "") != v && shown?.get(k).orEmpty() != v }
         if (changes.isEmpty()) null else Plan(i, changes)
     }
 

@@ -68,6 +68,29 @@ class LeaveTest {
         assertTrue(Leave.adjust(done.items(), done.t()).isEmpty())
     }
 
+    @Test fun `ein Jahr Mutter, dann zwei Monate Vater`() {
+        fun Store.shown() = Leave.adjust(items(), t()).map { "${it.record.id} ${it.start} ${it.end}" }
+        fun Store.applied() = Leave.adjust(items(), t()).fold(this) { a, x -> Merge.edit(a, x.record.id, Types.PERIOD, mapOf(K.DATE to "${x.start}", K.END to "${x.end}"), 5, "A") }
+        val s = plan.s(Leave.YEAR_PLAN to "1")
+        // Tag 365 ist der 28.2.2032 (Schaltjahr), Tag 426 der 29.4.2032
+        assertEquals(listOf("k1 2031-04-27 2032-02-28", "k2 2032-02-29 2032-04-29"), s.shown().filter { it[0] == 'k' })
+        // Egal wann das Kind kommt: keine Lücke, keine Überschneidung, mindestens 61 Tage
+        for (shift in -40L..14L) {
+            val d = s.s(K.BIRTH to "${LocalDate.of(2031, 3, 1).plusDays(shift)}").applied()
+            assertTrue(d.shown().isEmpty()); assertEquals(emptyList(), d.check().warnings, "$shift")
+        }
+        val part = s.applied().p("e", "Elternteilzeit", "Anna", "2032-02-29", "2033-02-28")
+        assertTrue(part.check().warnings.single().startsWith("Anna: Elternteilzeit ist nicht möglich"))
+        assertEquals(emptyList(), part.p("e", "Elternteilzeit", "Anna", "2032-04-30", "2033-02-28").check().warnings)
+    }
+
+    @Test fun `Import ersetzt nur unveraenderte fruehere Importwerte`() {
+        val i = Import.parse("""{"sproutImport":1,"entries":[{"id":"k1","type":"period","fields":{"date":"2031-05-05","title":"Neu","end":"2032-03-01"},"was":{"date":"2031-04-27","title":"Alt"}}]}""")
+        val r = Import.apply(plan, i, 9, "A").records["k1"]!!
+        assertEquals(listOf("2031-05-05", "Karenz", "2032-02-29"), listOf(r[K.DATE], r[K.TITLE], r[K.END]))
+        assertTrue(Import.preview(Import.apply(plan, i, 9, "A"), i).isEmpty())
+    }
+
     @Test fun `Suche findet Woerter in allen Feldern`() {
         val s = plan.let { Merge.edit(it, "n", Types.NOTE, mapOf(K.TITLE to "Größe", K.NOTE to "Kinderwagen für Oma"), 3, "A") }
             .let { Merge.edit(it, "x", Types.NOTE, mapOf(K.TITLE to "Größe alt", K.DELETED to "1"), 3, "A") }

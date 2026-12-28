@@ -171,6 +171,10 @@ class UiTest {
         scrollTo(hasText("Papamonat")).assertExists()
         scrollTo(hasText("Tag nach der Geburt", substring = true)).assertExists()
 
+        scrollTo(hasTestTag("set-${Leave.YEAR_PLAN}")).performClick()
+        assertEquals("1", context.repo.store.value.records[SETTINGS_ID]!![Leave.YEAR_PLAN])
+        scrollTo(hasTestTag("set-${Leave.YEAR_PLAN}")).performClick()
+
         // Mit dem Geburtsdatum schlägt die App neue Zeiträume vor; geändert wird erst nach „Übernehmen“
         val period = context.repo.store.value.records.values.single { it.type == Types.PERIOD }.id
         context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.BIRTH to "${LocalDate.now()}"))

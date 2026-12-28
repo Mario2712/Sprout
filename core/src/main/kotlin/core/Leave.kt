@@ -8,11 +8,14 @@ object Leave {
     const val PROTECTION = "Mutterschutz"
     const val DADDY_MONTH = "Papamonat"
     const val LEAVE = "Karenz"
+    const val PART_TIME = "Elternteilzeit"
 
     /** Feld in den gemeinsamen Einstellungen: einkommensabhängiges Kinderbetreuungsgeld */
     const val INCOME_BASED = "kbgIncome"
     /** Kaiserschnitt, Früh- oder Mehrlingsgeburt */
     const val TWELVE_WEEKS = "twelveWeeks"
+    /** Aufteilung: Mutter bis Tag 365 zu Hause, danach zwei Monate der andere Elternteil. */
+    const val YEAR_PLAN = "yearPlan"
 
     private const val ONE_PARENT = 365L
     private const val BOTH_PARENTS = 426L
@@ -25,7 +28,7 @@ object Leave {
 
     /** Art des Zeitraums; ältere Einträge haben sie nur im Titel. */
     fun kind(r: Record): String = r[K.GROUP].ifBlank {
-        listOf(PROTECTION, DADDY_MONTH, LEAVE).firstOrNull { it.lowercase() in r[K.TITLE].lowercase() }.orEmpty()
+        listOf(PROTECTION, DADDY_MONTH, LEAVE, PART_TIME).firstOrNull { it.lowercase() in r[K.TITLE].lowercase() }.orEmpty()
     }
 
     private fun days(a: LocalDate, b: LocalDate) = if (b < a) 0 else ChronoUnit.DAYS.between(a, b) + 1
@@ -70,6 +73,9 @@ object Leave {
         if (shared.any { (a, b) -> minOf(a.end, b.end) > monthEnd(b.start) }) warn += "Gleichzeitige Karenz ist nur beim ersten Wechsel und höchstens einen Monat lang möglich."
         val months = if (!both) 22L else if (shared.isEmpty()) 24L else 23L
         if (leave.any { it.end >= birth.plusMonths(months) }) warn += "Karenz ist bei eurer Aufteilung nur bis zum Ende des $months. Lebensmonats möglich, also bis ${birth.plusMonths(months).minusDays(1).de()}."
+        for (p in blocks(items, PART_TIME)) leave.filter { it.who != p.who && it.start <= p.end && p.start <= it.end }.forEach {
+            warn += "${p.name()}: Elternteilzeit ist nicht möglich, solange ${it.name()} in Karenz ist (bis ${it.end.de()})."
+        }
         leave.drop(1).forEach { info += "${it.name()}: Karenz spätestens am ${it.start.minusMonths(3).de()} beim Arbeitgeber melden, frühestens am ${it.start.minusMonths(4).de()}." }
 
         if (settings?.get(INCOME_BASED) == "1") benefit(leave, birth, info, warn)
@@ -77,6 +83,11 @@ object Leave {
     }
 
     private fun Block.name() = who.ifBlank { "Ohne Name" }
+
+    private fun unpaid(b: Block, paidUntil: LocalDate): String {
+        val from = paidUntil.plusDays(1)
+        return "${b.name()}: " + (if (from == b.end) "Am ${from.de()}" else "Vom ${from.de()} bis ${b.end.de()}") + " ist Karenz ohne Kinderbetreuungsgeld."
+    }
 
     /** Einkommensabhängiges Kinderbetreuungsgeld für einen oder zwei Teile. Tag 1 ist der Tag der Geburt. */
     private fun benefit(leave: List<Block>, birth: LocalDate, info: MutableList<String>, warn: MutableList<String>) {
@@ -88,7 +99,7 @@ object Leave {
         val first = leave[0]
         val firstEnd = minOf(first.end, birth.plusDays(ONE_PARENT - 1))
         info += "${first.name()}: Kinderbetreuungsgeld bis ${firstEnd.de()}."
-        if (first.end > firstEnd) info += "${first.name()}: Vom ${firstEnd.plusDays(1).de()} bis ${first.end.de()} ist Karenz ohne Kinderbetreuungsgeld."
+        if (first.end > firstEnd) info += unpaid(first, firstEnd)
         val second = leave.getOrNull(1) ?: return
         val overlap = days(second.start, firstEnd)
         if (overlap > MAX_OVERLAP) warn += "Ihr bezieht $overlap Tage gleichzeitig Kinderbetreuungsgeld, erlaubt sind höchstens $MAX_OVERLAP."
@@ -100,12 +111,27 @@ object Leave {
         } else {
             info += "${second.name()}: Kinderbetreuungsgeld von ${second.start.de()} bis ${secondEnd.de()}, $length Tage."
         }
-        if (second.end > secondEnd && length >= MIN_BLOCK) info += "${second.name()}: Vom ${secondEnd.plusDays(1).de()} bis ${second.end.de()} ist Karenz ohne Kinderbetreuungsgeld."
+        if (second.end > secondEnd && length >= MIN_BLOCK) info += unpaid(second, secondEnd)
         if (second.start > firstEnd.plusDays(1)) warn += "Zwischen ${firstEnd.de()} und ${second.start.de()} bezieht niemand Kinderbetreuungsgeld."
     }
 
-    /** Vorschläge, sobald das echte Geburtsdatum eingetragen ist. */
+    private fun yearPlan(items: Map<String, Record>, t: Timeline): List<Change> {
+        val birth = t.birth ?: t.edd
+        val protection = protectionEnd(t, items[SETTINGS_ID]?.get(TWELVE_WEEKS) == "1")
+        val mother = blocks(items, PROTECTION).singleOrNull() ?: return emptyList()
+        val (own, other) = blocks(items, LEAVE).partition { it.who == mother.who }
+        val second = birth.plusDays(ONE_PARENT)
+        return listOfNotNull(
+            Change(mother.record, t.edd.minusDays(56), protection, "8 Wochen vor dem Termin bis Ende der Schutzfrist"),
+            blocks(items, DADDY_MONTH).singleOrNull()?.let { Change(it.record, birth.plusDays(1), birth.plusDays(1).plusMonths(1).minusDays(1), "Ein Monat ab dem Tag nach der Geburt") },
+            own.singleOrNull()?.let { Change(it.record, protection.plusDays(1), second.minusDays(1), "Bis zum 365. Tag ab der Geburt") },
+            other.singleOrNull()?.let { Change(it.record, second, maxOf(second.plusMonths(2).minusDays(1), second.plusDays(MIN_BLOCK - 1)), "Zwei Monate direkt danach, mindestens $MIN_BLOCK Tage") },
+        ).filter { "${it.start}" != it.record[K.DATE] || "${it.end}" != it.record[K.END] }
+    }
+
+    /** Vorschläge, sobald das echte Geburtsdatum eingetragen ist; mit [YEAR_PLAN] schon ab dem errechneten Termin. */
     fun adjust(items: Map<String, Record>, t: Timeline): List<Change> {
+        if (items[SETTINGS_ID]?.get(YEAR_PLAN) == "1") return yearPlan(items, t)
         val birth = t.birth ?: return emptyList()
         val protection = protectionEnd(t, items[SETTINGS_ID]?.get(TWELVE_WEEKS) == "1")
         val out = mutableListOf<Change>()

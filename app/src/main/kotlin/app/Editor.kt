@@ -75,7 +75,7 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         Spec(K.LINK, "Website", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.PERIOD -> listOf(
-        Spec(K.GROUP, "Art", Kind.CHOICE, options(Leave.PROTECTION, Leave.DADDY_MONTH, Leave.LEAVE, "Anderes")), Spec(K.TITLE, "Bezeichnung"), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON), Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE),
+        Spec(K.GROUP, "Art", Kind.CHOICE, options(Leave.PROTECTION, Leave.DADDY_MONTH, Leave.LEAVE, Leave.PART_TIME, "Anderes")), Spec(K.TITLE, "Bezeichnung"), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON), Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE),
         Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.QUESTION -> listOf(

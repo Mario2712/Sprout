@@ -148,7 +148,7 @@ fun LeaveScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit,
         if (changes.isNotEmpty()) item("adjust") {
             Card(colors = CardDefaults.cardColors(MaterialTheme.colorScheme.secondaryContainer)) {
                 Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-                    Text("An das Geburtsdatum anpassen?", style = MaterialTheme.typography.titleMedium)
+                    Text(if (t.birth == null) "An den Geburtstermin anpassen?" else "An das Geburtsdatum anpassen?", style = MaterialTheme.typography.titleMedium)
                     changes.forEach { c ->
                         Text("${c.record[K.TITLE]}${c.record[K.ASSIGNEE].let { if (it.isBlank()) "" else ", $it" }}: ${c.start.de()} – ${c.end.de()}\n${c.reason}")
                     }
@@ -160,6 +160,7 @@ fun LeaveScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit,
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Header("Prüfung")
                 Text("Gerechnet ab ${if (t.birth == null) "dem errechneten Termin" else "der Geburt"} am ${(t.birth ?: t.edd).de()}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Setting("Unsere Aufteilung: Mutter ein Jahr zu Hause, danach zwei Monate Karenz des anderen Elternteils", Leave.YEAR_PLAN, items)
                 Setting("Einkommensabhängiges Kinderbetreuungsgeld", Leave.INCOME_BASED, items)
                 Setting("Kaiserschnitt, Früh- oder Mehrlingsgeburt (12 Wochen Schutzfrist)", Leave.TWELVE_WEEKS, items)
                 result.warnings.forEach { Text("Achtung: $it", Modifier.testTag("warning"), color = MaterialTheme.colorScheme.error) }
