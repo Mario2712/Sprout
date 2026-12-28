@@ -233,6 +233,47 @@ class ImportTest {
     }
 }
 
+/** Export aus der einen, Übernahme bei der Einrichtung der anderen App. */
+class BackupTest {
+    @get:Rule(order = 0) val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun exportUndUebernahme() {
+        // Fremder Stand: nur in Dateien gebaut, die App selbst ist noch leer
+        val edd = LocalDate.now().plusDays(123)
+        val source = java.io.File(context.cacheDir, "quelle.jpg")
+        source.outputStream().use { android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        var s = Merge.edit(Store(), SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to "$edd"), 1, "Anna|x")
+        s = Merge.edit(s, "n", Types.NOTE, mapOf(K.TITLE to "Aus dem Export"), 1, "Anna|x")
+        s = Merge.edit(s, "f1", Types.FILE, mapOf(K.PARENT to "n", K.TITLE to "Bild", K.SIZE to "${source.length()}", K.PATH to "Fotos/bild.jpg", K.UPLOADED to "1"), 1, "Anna|x")
+        val zip = java.io.File(context.cacheDir, "export.zip")
+        assertEquals(0, zip.outputStream().use { o -> Backup.write(o, s, { source }, { source }) })
+
+        val c = zip.inputStream().use(context.repo::readBackup)
+        ui.onNodeWithText("Export übernehmen").performScrollTo().assertExists()
+        context.repo.importBackup(c)
+        ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("headline").assertTextEquals("Woche 23")
+        assertTrue(context.repo.box.outbox("f1").exists() && context.repo.box.preview("f1").exists())
+        assertEquals("", context.repo.store.value.records["f1"]!![K.UPLOADED])
+
+        // Export aus der echten Ablage enthält dasselbe
+        val again = java.io.File(context.cacheDir, "nochmal.zip")
+        assertEquals(0, again.outputStream().use(context.repo::export))
+        val r = again.inputStream().use(context.repo::readBackup)
+        assertEquals("Aus dem Export", r.store.records["n"]!![K.TITLE])
+        assertArrayEquals(source.readBytes(), r.file("f1").readBytes())
+        ui.onNodeWithTag("settings").performClick()
+        ui.onNodeWithTag("export").assertIsEnabled()
+
+        var ok = false
+        ui.activity.runOnUiThread { ui.activity.setContent { BackupDialog(r, {}) { ok = true } } }
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("1 Eintrag und 1 Datei", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("backup-ok").performClick()
+        ui.runOnIdle { assertTrue(ok) }
+    }
+}
+
 /** Anmeldung bei der Einrichtung; Browser und Dropbox-Antwort sind ersetzt. */
 class LoginTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -329,6 +370,8 @@ class ScreenshotTest {
         ui.onNodeWithTag("open-LEAVE").performClick(); shot("karenz")
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-HOME").performClick()
+        ui.onNodeWithTag("settings").performClick(); shot("einstellungen")
+        ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("emergency").performClick(); shot("notfall")
         ui.onNodeWithContentDescription("Zurück").performClick()
         add(SETTINGS_ID, Types.SETTINGS, K.BIRTH to "${today.minusDays(40)}")

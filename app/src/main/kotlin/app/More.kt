@@ -44,6 +44,9 @@ fun Onboarding() {
         Button({
             repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to edd))
         }, Modifier.fillMaxWidth().testTag("start"), enabled = ready && edd.isNotEmpty()) { Text("Los geht's") }
+        Header("Export übernehmen")
+        Text("Übernimmt alle Daten aus einem Sprout-Export, z. B. aus Sprout Debug.")
+        if (ready) ImportSection(backupOnly = true) else Text("Bitte zuerst deinen Namen eingeben.")
         Header("Mit vorhandenen Daten verbinden")
         Text("Für das zweite Handy: Geburtstermin und Einträge kommen aus dem gemeinsamen Dropbox-Ordner. Melde dich mit deinem eigenen Dropbox-Konto an.")
         if (ready) DropboxSection(joining = true) else Text("Bitte zuerst deinen Namen eingeben.")
@@ -57,7 +60,9 @@ fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Un
     val prefs = repo.prefs
     val trash = items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && System.currentTimeMillis() - (it.fields[K.DELETED]?.t ?: 0) < Merge.TRASH_MILLIS }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Header("Einträge importieren") }
+        item { Header("Export") }
+        item { ExportSection() }
+        item { Header("Import") }
         item { ImportSection() }
         item { Header("Geburtstermin") }
         item {
@@ -118,26 +123,87 @@ private fun QuietTime(label: String, key: String, default: String) {
 
 /** Übernimmt vorbereitete Einträge aus einer Datei, erst nach Vorschau und Bestätigung. */
 @Composable
-private fun ImportSection() {
+private fun ExportSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            busy = true; message = "Wird exportiert. Bitte diese Seite offen lassen …"
+            message = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri, "wt").let { it ?: throw java.io.IOException() }.use(context.repo::export)
+                }.onFailure {
+                    // Keine halbe Datei liegen lassen
+                    runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                }
+            }.fold({ if (it == 0) "Export gespeichert." else "Export gespeichert. Nicht enthalten, weil das Original nicht auffindbar ist: $it." },
+                { "Der Export hat nicht geklappt. Für Fotos und PDFs, die nur in der Dropbox liegen, braucht es Internet." })
+            busy = false
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Alle Einträge, Einstellungen zur Schwangerschaft, Fotos und PDFs in einer Datei, z. B. als Sicherung oder für die andere Sprout-App. Die Datei ist nicht verschlüsselt.")
+        OutlinedButton({ runCatching { create.launch("sprout-export-${LocalDate.now()}.zip") }.onFailure { message = "Keine passende App gefunden." } },
+            Modifier.fillMaxWidth().testTag("export"), enabled = !busy) { Text("Alles exportieren") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (message.isNotEmpty()) Text(message)
+    }
+}
+
+@Composable
+private fun ImportSection(backupOnly: Boolean = false) {
     val context = LocalContext.current
     val repo = context.repo
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<Import.Item>?>(null) }
+    var backup by remember { mutableStateOf<Backup.Content?>(null) }
+    var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            message = ""
-            withContext(Dispatchers.IO) { runCatching { Import.parse(readLimited(context, uri)) } }
-                .onSuccess { items = it }
-                .onFailure { message = (it as? IllegalArgumentException)?.message ?: "Die Datei lässt sich nicht lesen." }
+            message = ""; busy = true
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (isZip(context, uri)) backup = context.contentResolver.openInputStream(uri)!!.use(repo::readBackup)
+                    else {
+                        require(!backupOnly) { "Das ist kein Sprout-Export." }
+                        items = Import.parse(readLimited(context, uri))
+                    }
+                }
+            }.onFailure { message = if (it is IllegalArgumentException || it is NewerDataException) it.message.orEmpty() else "Die Datei lässt sich nicht lesen." }
+            busy = false
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ runCatching { pick.launch(arrayOf("*/*")) }.onFailure { message = "Keine passende App gefunden." } }, Modifier.fillMaxWidth().testTag("import")) { Text("Datei auswählen") }
+        OutlinedButton({ runCatching { pick.launch(arrayOf("*/*")) }.onFailure { message = "Keine passende App gefunden." } }, Modifier.fillMaxWidth().testTag("import"), enabled = !busy) { Text("Datei auswählen") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotEmpty()) Text(message)
     }
     items?.let { list -> ImportDialog(list, { items = null }) { chosen -> repo.import(chosen); items = null; message = "Einträge übernommen." } }
+    backup?.let { c ->
+        BackupDialog(c, { backup = null; repo.discardBackup() }) {
+            backup = null; busy = true
+            scope.launch {
+                message = withContext(Dispatchers.IO) { runCatching { repo.importBackup(c) } }.fold({ "Export übernommen." }, { it.message ?: "Das hat nicht geklappt." })
+                busy = false
+            }
+        }
+    }
 }
+
+private fun isZip(context: android.content.Context, uri: Uri): Boolean =
+    context.contentResolver.openInputStream(uri)?.use { it.read() == 'P'.code && it.read() == 'K'.code } == true
+
+@Composable
+fun BackupDialog(c: Backup.Content, close: () -> Unit, apply: () -> Unit) = AlertDialog(
+    close,
+    confirmButton = { TextButton(apply, Modifier.testTag("backup-ok")) { Text("Übernehmen") } },
+    dismissButton = { TextButton(close) { Text("Abbrechen") } },
+    title = { Text("Export übernehmen?") },
+    text = { Text("${if (c.entries == 1) "1 Eintrag" else "${c.entries} Einträge"} und ${if (c.files.size == 1) "1 Datei" else "${c.files.size} Dateien"}. Hast du hier etwas später geändert als im Export, bleibt deine Änderung.") },
+)
 
 fun readLimited(context: android.content.Context, uri: Uri): String {
     val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Nicht lesbar")

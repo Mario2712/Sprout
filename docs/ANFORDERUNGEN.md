@@ -36,6 +36,8 @@ Status: **Entwurf, wartet auf Freigabe**
 - **Fragen:** laufend sammeln, beim Termin erscheinen die offenen zum Abhaken.
 - **Import:** Einträge aus einer JSON-Datei (Format: `Import.kt`), mit Vorschau. Eigene Eingaben haben Vorrang.
   Persönliche Importdateien gehören nicht ins Repo.
+- **Export:** alle Einträge, Fotos und PDFs in einer ZIP-Datei (Format: `Backup.kt`), unverschlüsselt. Übernahme in den
+  Einstellungen oder bei der Einrichtung, z. B. von Sprout Debug nach Sprout. Je Feld gewinnt die jüngere Eingabe.
 - **Zuerst:** Kontakte, Notizen, Namensliste. **Nach der Geburt:** Impfungen, Wachstum.
 
 ## 4. Kalender und Benachrichtigungen

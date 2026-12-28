@@ -84,6 +84,32 @@ class Repo(private val context: Context) {
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
+    /** Netzwerk, falls Originale erst geladen werden müssen! Liefert die Zahl der nicht mehr auffindbaren Dateien. */
+    fun export(out: java.io.OutputStream): Int = synchronized(fileLock) {
+        val before = File(context.cacheDir, "originals").list().orEmpty().toSet()
+        try {
+            Backup.write(out, store.value, { box.preview(it.id) }, ::original)
+        } finally {
+            // Nur für den Export Geladenes braucht keinen Platz mehr.
+            File(context.cacheDir, "originals").listFiles().orEmpty().filter { it.name !in before }.forEach { it.delete() }
+        }
+    }
+
+    fun readBackup(input: java.io.InputStream): Backup.Content = Backup.read(input, File(context.cacheDir, "backup"))
+
+    fun discardBackup() { File(context.cacheDir, "backup").deleteRecursively() }
+
+    fun importBackup(c: Backup.Content) {
+        synchronized(fileLock) {
+            Backup.place(c, store.value, box)
+            change { Backup.merge(it, c) }
+        }
+        discardBackup()
+        filesRevision.value++
+        ReminderScheduler.run(context)
+        if (prefs.refreshToken != null) Work.syncSoon(context)
+    }
+
     /** Netzwerk! Nur im Hintergrund aufrufen. Liefert Änderungen der anderen Person. */
     fun sync(): List<Record> = synchronized(syncLock) {
         val client = dropbox() ?: return emptyList()
