@@ -78,6 +78,12 @@ class Repo(private val context: Context) {
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
+    fun import(items: List<Import.Item>) {
+        change { Import.apply(it, items, System.currentTimeMillis(), prefs.author) }
+        ReminderScheduler.run(context)
+        if (prefs.refreshToken != null) Work.syncSoon(context)
+    }
+
     /** Netzwerk! Nur im Hintergrund aufrufen. Liefert Änderungen der anderen Person. */
     fun sync(): List<Record> = synchronized(syncLock) {
         val client = dropbox() ?: return emptyList()

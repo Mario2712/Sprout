@@ -2,6 +2,7 @@ package at.sprout.app
 
 import android.Manifest
 import android.app.NotificationManager
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -124,11 +125,60 @@ class UiTest {
         waitFor(hasText("Fotos und PDFs (0 von 10)"))
         ui.onNodeWithContentDescription("Zurück").performClick()
 
+        // Fragen erscheinen beim Termin, Zeiträume brauchen Beginn und Ende
+        ui.onNodeWithTag("new").performClick()
+        ui.onNodeWithTag("new-question").performClick()
+        ui.onNodeWithTag("field-title").performTextInput("DDD Frage")
+        ui.onNodeWithTag("save").performClick()
+        val question = context.repo.store.value.records.values.single { it.type == Types.QUESTION }.id
+        ui.onNodeWithTag("tab-EXAMS").performClick()
+        ui.onNodeWithText("Untersuchungen").performClick()
+        scrollTo(hasText("Schwangerenuntersuchung 4", substring = true)).performClick()
+        ui.onNodeWithTag("question-$question").performScrollTo().performClick()
+        ui.onNodeWithTag("question-$question").assertIsOn()
+        assertEquals("1", context.repo.store.value.records[question]!![K.DONE])
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("tab-LISTS").performClick()
+        ui.onNodeWithTag("list-PERIODS").performScrollTo().performClick()
+        ui.onNodeWithTag("add").performClick()
+        ui.onNodeWithTag("field-title").performTextInput("Papamonat")
+        ui.onNodeWithTag("save").performClick()
+        ui.onNodeWithText("Bitte Beginn und Ende wählen.").assertExists()
+        for (f in listOf("date", "end")) { ui.onNodeWithTag("field-$f").performScrollTo().performClick(); ui.onNodeWithText("OK").performClick() }
+        ui.onNodeWithTag("save").performClick()
+        scrollTo(hasText("1 Tag", substring = true)).assertExists()
+        ui.onNodeWithTag("tab-HOME").performClick()
+
         // Drehen und Neustart der Ansicht verlieren nichts
         ui.activityRule.scenario.recreate()
         waitFor(hasTestTag("tab-HOME"))
         ui.onNodeWithTag("tab-HOME").performClick()
         scrollTo(hasTestTag("ssw")).assertExists()
+    }
+}
+
+class ImportTest {
+    @get:Rule(order = 0) val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun vorschauUndPersonenzuordnung() {
+        context.repo.prefs.myName = "Anna"
+        val file = java.io.File(context.cacheDir, "import.json").apply {
+            writeText("""{"sproutImport":1,"entries":[{"id":"t1","type":"task","fields":{"title":"Testaufgabe","assignee":"Mama"}}]}""")
+        }
+        val items = Import.parse(readLimited(context, android.net.Uri.fromFile(file)))
+        var result = emptyList<Import.Item>()
+        ui.activity.runOnUiThread { ui.activity.setContent { ImportDialog(items, {}) { result = it } } }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("1 Eintrag übernehmen?").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("• Testaufgabe").assertExists()
+        ui.onNodeWithTag("person-Mama").performClick()
+        ui.onNodeWithText("Anna").performClick()
+        ui.onNodeWithTag("import-ok").performClick()
+        ui.runOnIdle { assertEquals("Anna", result.single().fields[K.ASSIGNEE]) }
+        context.repo.import(result)
+        assertEquals("Testaufgabe", context.repo.store.value.records["t1"]!![K.TITLE])
+        file.writeBytes(ByteArray(Import.MAX_BYTES + 1))
+        assertThrows(IllegalArgumentException::class.java) { readLimited(context, android.net.Uri.fromFile(file)) }
     }
 }
 
@@ -214,6 +264,13 @@ class ScreenshotTest {
         ui.onNodeWithTag("tab-EXAMS").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
         ui.onNodeWithTag("tab-CALENDAR").performClick(); ui.onNodeWithText("Zeitstrahl").performClick(); shot("zeitstrahl")
         ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen")
+        val file = """{"sproutImport":1,"entries":[
+            {"id":"p1","type":"period","fields":{"title":"Karenz","assignee":"Mama","date":"${today.minusDays(5)}","end":"${today.plusDays(200)}","note":"Notiz dazu"}},
+            {"id":"p2","type":"period","fields":{"title":"Papamonat","assignee":"Papa","date":"${today.plusDays(30)}","end":"${today.plusDays(60)}"}},
+            {"id":"q1","type":"question","fields":{"title":"Testfrage?","group":"Frauenärztin"}}]}"""
+        context.repo.import(Import.rename(Import.parse(file), mapOf("Mama" to "Anna", "Papa" to "Ben")))
+        ui.onNodeWithTag("list-PERIODS").performScrollTo().performClick()
+        ui.onNodeWithText("Anna", substring = true).assertExists(); shot("karenz")
         ui.onNodeWithTag("emergency").performClick(); shot("notfall")
     }
 }

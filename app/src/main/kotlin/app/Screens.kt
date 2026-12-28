@@ -89,6 +89,13 @@ fun eventText(r: Record) = listOfNotNull(
     r.date()?.let { "${it.format(weekday)} ${it.de()}" }, r[K.TIME].ifBlank { null }, r[K.PLACE].ifBlank { null },
 ).joinToString(" · ")
 
+fun periodText(r: Record): String {
+    val from = r.date() ?: return r[K.ASSIGNEE]
+    val to = Agenda.end(r) ?: from
+    val days = java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1
+    return listOf(r[K.ASSIGNEE], "${from.de()} – ${to.de()}", if (days == 1L) "1 Tag" else "$days Tage").filter { it.isNotBlank() }.joinToString(" · ")
+}
+
 fun examText(r: Record, t: Timeline, items: Map<String, Record>): String {
     val status = ExamStatus.of(r[K.STATUS])
     val def = Catalog.exam(r.id) ?: return status.label
@@ -225,12 +232,14 @@ private fun MonthView(items: List<Record>, today: LocalDate, selected: LocalDate
         }
         item { Header(selected.de()) }
         val list = events[selected].orEmpty().sortedBy { it[K.TIME] }
-        if (list.isEmpty()) item { Text("Keine Termine") }
+        val periods = items.filter { r -> r.type == Types.PERIOD && r.date()?.let { selected >= it && selected <= (Agenda.end(r) ?: it) } == true }
+        if (list.isEmpty() && periods.isEmpty()) item { Text("Keine Termine") }
         items(list, { it.id }) { RowCard(it[K.TITLE], eventText(it), { open(it) }) }
+        items(periods, { it.id }) { RowCard(it[K.TITLE], periodText(it), { open(it) }) }
     }
 }
 
-private enum class PathFilter(val label: String) { ALL("Alles"), EXAMS("Untersuchungen"), VACCINES("Impfungen"), TASKS("Aufgaben") }
+private enum class PathFilter(val label: String) { ALL("Alles"), EXAMS("Untersuchungen"), VACCINES("Impfungen"), TASKS("Aufgaben"), PERIODS("Karenz") }
 
 private fun PathFilter.matches(r: Record): Boolean {
     val vaccine = Catalog.exam(r.id)?.vaccine == true
@@ -238,6 +247,7 @@ private fun PathFilter.matches(r: Record): Boolean {
         PathFilter.ALL -> true
         PathFilter.EXAMS -> r.type == Types.EXAM && !vaccine
         PathFilter.VACCINES -> vaccine
+        PathFilter.PERIODS -> r.type == Types.PERIOD
         PathFilter.TASKS -> r.type == Types.TASK || r.type == Types.SHOPPING
     }
 }
@@ -285,7 +295,7 @@ private fun PathRow(e: Entry, today: LocalDate, onClick: () -> Unit) {
     val event = e.kind == Entry.Kind.EVENT && !e.done
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).pathLine().padding(vertical = 10.dp)) {
-        Text((if (e.until != null && !e.done) "ab " else "") + "${e.date.dayOfMonth}.${e.date.monthValue}." +
+        Text((if (e.kind == Entry.Kind.WINDOW && !e.done) "ab " else "") + "${e.date.dayOfMonth}.${e.date.monthValue}." +
             if (e.date.year != today.year) "\n${e.date.year}" else "",
             Modifier.width(64.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         Box(Modifier.padding(horizontal = 10.dp).size(20.dp).clip(CircleShape)
@@ -303,7 +313,8 @@ private fun PathRow(e: Entry, today: LocalDate, onClick: () -> Unit) {
 // ---------- Listen ----------
 
 private enum class ListTab(val label: String, val type: String) {
-    SHOPPING("Besorgungen", Types.SHOPPING), TASKS("Aufgaben", Types.TASK), NAMES("Namen", Types.NAME)
+    SHOPPING("Besorgungen", Types.SHOPPING), TASKS("Aufgaben", Types.TASK), QUESTIONS("Fragen", Types.QUESTION),
+    PERIODS("Karenz", Types.PERIOD), NAMES("Namen", Types.NAME)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -314,8 +325,8 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
     val rows = items.filter { it.type == tab.type }
     Box(Modifier.fillMaxSize()) {
         Column {
-            PrimaryTabRow(tab.ordinal) {
-                ListTab.entries.forEach { l -> Tab(l == tab, { tab = l }, text = { Text(l.label) }) }
+            PrimaryScrollableTabRow(tab.ordinal, edgePadding = 0.dp) {
+                ListTab.entries.forEach { l -> Tab(l == tab, { tab = l }, Modifier.testTag("list-${l.name}"), text = { Text(l.label) }) }
             }
             ScreenList {
                 if (tab == ListTab.SHOPPING) item {
@@ -324,12 +335,27 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
                     Text("${rows.count { it[K.DONE] == "1" }} von ${rows.size} erledigt · Budget ${euro(all)}, davon ausgegeben ${euro(done)}",
                         Modifier.padding(top = 12.dp).testTag("budget"))
                 }
-                if (tab == ListTab.NAMES && rows.isEmpty()) item { Text("Noch keine Namen gesammelt.", Modifier.padding(top = 16.dp)) }
+                val empty = when (tab) {
+                    ListTab.NAMES -> "Noch keine Namen gesammelt."
+                    ListTab.QUESTIONS -> "Sammelt hier Fragen für die nächste Untersuchung. Beim Termin erscheinen sie zum Abhaken."
+                    ListTab.PERIODS -> "Noch keine Zeiträume, z. B. Mutterschutz, Papamonat oder Karenz."
+                    else -> null
+                }
+                if (empty != null && rows.isEmpty()) item { Text(empty, Modifier.padding(top = 16.dp)) }
+                if (tab == ListTab.PERIODS) {
+                    val today = LocalDate.now()
+                    items(rows.sortedWith(compareBy({ it[K.DATE] }, { it[K.ASSIGNEE] })), { it.id }) { r ->
+                        val from = r.date()
+                        RowCard(r[K.TITLE], listOf(periodText(r), r[K.NOTE]).filter { it.isNotBlank() }.joinToString("\n"), { open(r) },
+                            highlight = from != null && today >= from && today <= (Agenda.end(r) ?: from))
+                    }
+                    return@ScreenList
+                }
                 val groups = if (tab == ListTab.SHOPPING) {
                     // Nach Zeitpunkt; Eigenes ohne Angabe steht oben.
                     rows.groupBy { Phase.of(it[K.PHASE]) }.toList().sortedBy { it.first?.ordinal ?: -1 }
                         .associate { (p, list) -> (p?.label ?: "Ohne Zeitpunkt") to list }
-                } else rows.groupBy { it[K.GROUP].ifBlank { if (tab == ListTab.NAMES) "" else "Sonstiges" } }
+                } else rows.groupBy { it[K.GROUP].ifBlank { if (tab == ListTab.NAMES) "" else if (tab == ListTab.QUESTIONS) "Allgemein" else "Sonstiges" } }
                 groups.forEach { (g, list) ->
                     if (g.isNotEmpty()) item("g$g") { Header(g) }
                     items(list.sortedWith(compareBy({ it[K.DONE] == "1" }, { it[K.PRIORITY] != "Hoch" }, { taskDue(it, t) ?: LocalDate.MAX }, { it[K.TITLE] })), { it.id }) { r ->
@@ -341,6 +367,7 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
                                 taskDue(r, t)?.let { "Bis ${it.de()}" },
                                 r[K.ASSIGNEE].ifBlank { null },
                                 r[K.GROUP].takeIf { tab == ListTab.SHOPPING && it.isNotBlank() },
+                                r[K.NOTE].takeIf { tab == ListTab.QUESTIONS && it.isNotBlank() },
                                 r[K.ORIGIN].ifBlank { null },
                                 price(r[K.PRICE]).takeIf { it > 0 }?.let(::euro),
                             ).joinToString(" · "),

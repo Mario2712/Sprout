@@ -12,13 +12,16 @@ data class Entry(
     val done: Boolean = false,
     val estimated: Boolean = false,
 ) {
-    enum class Kind { EVENT, WINDOW, TASK }
+    enum class Kind { EVENT, WINDOW, TASK, PERIOD }
 }
 
 object Agenda {
     private const val SOON_DAYS = 35L
 
-    class Home(val week: List<Entry>, val soon: List<Entry>, val next: Entry?)
+    class Home(val week: List<Entry>, val soon: List<Entry>, val next: Entry?,
+        /** Weiteres zur selben Zeit am selben Ort, z. B. mehrere Tests bei einem Besuch */
+        val together: List<Entry> = emptyList(),
+    )
 
     fun isDone(r: Record): Boolean =
         if (r.type == Types.EXAM) ExamStatus.of(r[K.STATUS]) >= ExamStatus.DONE else r[K.DONE] == "1"
@@ -39,12 +42,22 @@ object Agenda {
         when (r.type) {
             Types.APPOINTMENT -> date?.let { Entry(r, it, kind = Entry.Kind.EVENT, done = isDone(r)) }
             Types.EXAM -> exam(r, date, items, t)
+            Types.PERIOD -> date?.let { Entry(r, it, end(r) ?: it, Entry.Kind.PERIOD) }
             Types.TASK, Types.SHOPPING -> r[K.DUE].takeIf { it.isNotBlank() }?.let(t::due)?.let {
                 Entry(r, it, kind = Entry.Kind.TASK, done = isDone(r), estimated = r[K.DUE].startsWith("B") && t.birth == null)
             }
             else -> null
         }
     }.sortedWith(compareBy({ it.date }, { it.record[K.TIME] }, { it.until }, { it.record[K.TITLE] }))
+
+    fun end(r: Record): LocalDate? = runCatching { LocalDate.parse(r[K.END]) }.getOrNull()
+
+    fun sameVisit(a: Record, b: Record): Boolean =
+        a[K.TIME].isNotBlank() && listOf(K.DATE, K.TIME, K.PLACE).all { a[it] == b[it] }
+
+    /** Offene Fragen für Ordination oder Hebamme. */
+    fun questions(items: Collection<Record>): List<Record> =
+        items.filter { it.type == Types.QUESTION && !it.deleted && !isDone(it) }.sortedWith(compareBy({ it[K.GROUP] }, { it[K.TITLE] }))
 
     private fun exam(r: Record, date: LocalDate?, items: Map<String, Record>, t: Timeline): Entry? {
         if (!Catalog.isActive(r)) return null
@@ -58,7 +71,7 @@ object Agenda {
     fun home(items: Map<String, Record>, t: Timeline, today: LocalDate, doneToday: (Record) -> Boolean = { false }): Home {
         val weekEnd = today.plusDays(6)
         val soonEnd = today.plusDays(SOON_DAYS)
-        val all = path(items, t).filter { !it.estimated && (!it.done || doneToday(it.record)) }
+        val all = path(items, t).filter { it.kind != Entry.Kind.PERIOD && !it.estimated && (!it.done || doneToday(it.record)) }
         val week = mutableListOf<Entry>()
         val soon = mutableListOf<Entry>()
         for (e in all) {
@@ -73,7 +86,8 @@ object Agenda {
             }
         }
         val next = all.firstOrNull { it.kind == Entry.Kind.EVENT && !it.done && it.date >= today }
-        return Home(week.sortedBy { it.done }, soon, next)
+        val together = all.filter { it.kind == Entry.Kind.EVENT && !it.done && it != next && next != null && sameVisit(it.record, next.record) }
+        return Home(week.sortedBy { it.done }, soon, next, together)
     }
 
     /** Phasen, für die jetzt eingekauft werden soll, mit den offenen Besorgungen. */

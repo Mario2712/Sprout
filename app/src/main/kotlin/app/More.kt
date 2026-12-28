@@ -2,6 +2,8 @@ package at.sprout.app
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -67,6 +69,8 @@ fun MoreScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
                     color = MaterialTheme.colorScheme.error)
             }
         }
+        item { Header("Einträge importieren") }
+        item { ImportSection() }
         item { Header("Geburtstermin") }
         item {
             OutlinedButton({ open(Record(SETTINGS_ID, Types.SETTINGS)) }, Modifier.fillMaxWidth().testTag("birth")) {
@@ -139,6 +143,69 @@ private fun QuietTime(label: String, key: String, default: String) {
     var open by remember { mutableStateOf(false) }
     TextButton({ open = true }) { Text("$label $v") }
     if (open) TimeDialog(v, { open = false }) { v = it; open = false; context.repo.prefs.setTime(key, it); ReminderScheduler.run(context) }
+}
+
+/** Übernimmt vorbereitete Einträge aus einer Datei, erst nach Vorschau und Bestätigung. */
+@Composable
+private fun ImportSection() {
+    val context = LocalContext.current
+    val repo = context.repo
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<Import.Item>?>(null) }
+    var message by remember { mutableStateOf("") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            message = ""
+            withContext(Dispatchers.IO) { runCatching { Import.parse(readLimited(context, uri)) } }
+                .onSuccess { items = it }
+                .onFailure { message = (it as? IllegalArgumentException)?.message ?: "Die Datei lässt sich nicht lesen." }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ runCatching { pick.launch(arrayOf("*/*")) }.onFailure { message = "Keine passende App gefunden." } }, Modifier.fillMaxWidth().testTag("import")) { Text("Datei auswählen") }
+        if (message.isNotEmpty()) Text(message)
+    }
+    items?.let { list -> ImportDialog(list, { items = null }) { chosen -> repo.import(chosen); items = null; message = "Einträge übernommen." } }
+}
+
+fun readLimited(context: android.content.Context, uri: Uri): String {
+    val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Nicht lesbar")
+    val out = java.io.ByteArrayOutputStream()
+    input.use {
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val n = it.read(buffer)
+            if (n < 0) break
+            out.write(buffer, 0, n)
+            require(out.size() <= Import.MAX_BYTES) { "Die Datei ist zu groß." }
+        }
+    }
+    return out.toByteArray().decodeToString()
+}
+
+@Composable
+fun ImportDialog(items: List<Import.Item>, close: () -> Unit, apply: (List<Import.Item>) -> Unit) {
+    val repo = LocalContext.current.repo
+    val store by repo.store.collectAsState()
+    val titles = remember(store, items) { Import.preview(store, items) }
+    val known = remember { (people(repo.store.value.records.values) + repo.prefs.myName).filter { it.isNotBlank() }.distinct() }
+    val unknown = remember(items) { Import.people(items).filter { it !in known } }
+    var names by remember { mutableStateOf(emptyMap<String, String>()) }
+    AlertDialog(
+        close,
+        confirmButton = { TextButton({ apply(Import.rename(items, names)) }, Modifier.testTag("import-ok"), enabled = titles.isNotEmpty()) { Text("Übernehmen") } },
+        dismissButton = { TextButton(close) { Text("Abbrechen") } },
+        title = { Text(when (titles.size) { 0 -> "Nichts Neues"; 1 -> "1 Eintrag übernehmen?"; else -> "${titles.size} Einträge übernehmen?" }) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                Text("Was ihr selbst schon eingetragen oder gelöscht habt, bleibt unverändert.")
+                if (titles.isNotEmpty()) unknown.forEach { n ->
+                    ChoiceField("Wer ist „$n“?", listOf(n to "$n (so lassen)") + known.map { it to it }, names[n] ?: n, Modifier.fillMaxWidth().testTag("person-$n")) { names = names + (n to it) }
+                }
+                titles.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+            }
+        },
+    )
 }
 
 /** Die zwei Schritte nach außen, im Test austauschbar. */

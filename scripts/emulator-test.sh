@@ -30,9 +30,11 @@ run UiTest
 adb shell pm clear "$APP"
 run LoginTest
 adb shell pm clear "$APP"
+run ImportTest
+adb shell pm clear "$APP"
 run ScreenshotTest
 # Auch ins Protokoll, damit man die Bilder ohne Download der Artefakte ansehen kann
-for n in start impfungen zeitstrahl listen notfall anhang bild dateien; do
+for n in start impfungen zeitstrahl listen karenz notfall anhang bild dateien; do
   adb exec-out run-as "$APP" cat "files/shot-$n.jpg" > "$OUT/$n.jpg"
   echo "BILD $n $(base64 -w0 "$OUT/$n.jpg")"
 done

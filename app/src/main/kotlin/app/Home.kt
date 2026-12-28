@@ -56,6 +56,7 @@ fun entryText(e: Entry, today: LocalDate): String {
     val note = if (e.estimated) " (geschätzt)" else ""
     return when {
         e.done -> "Erledigt"
+        e.kind == Entry.Kind.PERIOD -> periodText(r)
         e.kind == Entry.Kind.EVENT && e.date < today -> "War am ${e.date.de()}. Erledigt?"
         e.kind == Entry.Kind.EVENT -> eventText(r)
         until != null && e.date <= today -> "Noch zu vereinbaren, bis ${until.de()}$note"
@@ -128,7 +129,7 @@ private fun Status(t: Timeline, today: LocalDate) = Row(
 }
 
 @Composable
-private fun NextEvent(e: Entry, onClick: () -> Unit) = Card(
+private fun NextEvent(e: Entry, together: List<Entry>, questions: Int, onClick: () -> Unit) = Card(
     onClick, Modifier.fillMaxWidth().testTag("next"), shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer),
 ) {
@@ -139,8 +140,9 @@ private fun NextEvent(e: Entry, onClick: () -> Unit) = Card(
         }
         Column(Modifier.weight(1f)) {
             Text("Nächster Termin", style = MaterialTheme.typography.labelMedium)
-            Text(e.record[K.TITLE], style = MaterialTheme.typography.titleMedium)
+            Text((listOf(e) + together).joinToString(", ") { it.record[K.TITLE] }, style = MaterialTheme.typography.titleMedium)
             Text(eventText(e.record), style = MaterialTheme.typography.bodyMedium)
+            if (questions > 0) Text(if (questions == 1) "1 offene Frage" else "$questions offene Fragen", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -178,6 +180,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
     val home = remember(items, today) { Agenda.home(items, t, today) { doneOn(it, today) } }
     val shopping = remember(items, today) { Agenda.shopping(items, t, today) }
     val names = remember(items) { people(items.values) }
+    val questions = remember(items) { Agenda.questions(items.values).size }
     var showAll by remember { mutableStateOf(false) }
     val soon = if (showAll) home.soon else home.soon.take(6)
 
@@ -187,7 +190,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
             contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item { Status(t, today) }
-            home.next?.let { e -> item { NextEvent(e) { open(e.record) } } }
+            home.next?.let { e -> item { NextEvent(e, home.together, questions) { open(e.record) } } }
             entries("Diese Woche", home.week, today, names, open)
             if (home.week.isEmpty()) item { Text("Nichts zu tun. Genießt die Woche!", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (soon.isNotEmpty()) entries("Bald", soon, today, names, open)
@@ -223,7 +226,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
                 Text("Neuer Eintrag")
             }
             DropdownMenu(menu, { menu = false }) {
-                listOf("Termin" to Types.APPOINTMENT, "Aufgabe" to Types.TASK, "Besorgung" to Types.SHOPPING, "Notiz" to Types.NOTE).forEach { (label, type) ->
+                listOf("Termin" to Types.APPOINTMENT, "Aufgabe" to Types.TASK, "Besorgung" to Types.SHOPPING, "Frage" to Types.QUESTION, "Notiz" to Types.NOTE).forEach { (label, type) ->
                     DropdownMenuItem({ Text(label) }, { menu = false; add(Editing(newId(), type)) }, Modifier.testTag("new-$type"))
                 }
             }

@@ -67,6 +67,7 @@ object K {
     const val SIZE = "size"
     const val UPLOADED = "uploaded"
     const val REMOVED = "removed"
+    const val END = "end"
 }
 
 object Types {
@@ -79,6 +80,9 @@ object Types {
     const val NAME = "name"
     const val SETTINGS = "settings"
     const val FILE = "file"
+    /** Zeitraum einer Person, z. B. Karenz */
+    const val PERIOD = "period"
+    const val QUESTION = "question"
 }
 
 const val SETTINGS_ID = "settings"

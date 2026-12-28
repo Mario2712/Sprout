@@ -19,20 +19,34 @@ object Reminders {
     fun all(store: Store, prefs: ReminderPrefs = ReminderPrefs()): List<Reminder> {
         val items = Catalog.effective(store)
         val timeline = Timeline.of(items[SETTINGS_ID])
-        return items.values.filter { !it.deleted }.flatMap { r ->
+        // Mehrere Tests bei einem Besuch: nur einmal erinnern.
+        val visits = items.values.filter { !it.deleted && isOpenEvent(it) }
+        val visible = items.values.filter { r -> !r.deleted && !(isOpenEvent(r) && visits.first { it == r || Agenda.sameVisit(it, r) } != r) }
+        return visible.flatMap { r ->
             when (r.type) {
                 Types.EXAM -> when (ExamStatus.of(r[K.STATUS])) {
                     ExamStatus.OPEN -> if (prefs.deadlines) examDeadline(r, timeline, items) else emptyList()
-                    ExamStatus.BOOKED -> if (prefs.appointments) appointment(r, prefs) else emptyList()
+                    ExamStatus.BOOKED -> if (prefs.appointments) appointment(r.visitTitle(visits), prefs) else emptyList()
                     else -> emptyList()
                 }
                 Types.APPOINTMENT ->
-                    if (prefs.appointments && r[K.DONE] != "1") appointment(r, prefs) else emptyList()
+                    if (prefs.appointments && r[K.DONE] != "1") appointment(r.visitTitle(visits), prefs) else emptyList()
                 Types.TASK, Types.SHOPPING ->
                     if (prefs.deadlines && r[K.DONE] != "1") taskDue(r, timeline) else emptyList()
                 else -> emptyList()
             }
         }.plus(if (prefs.deadlines) shopping(items.values, timeline) else emptyList()).map { it.copy(at = outsideQuiet(it.at, prefs)) }.sortedBy { it.at }
+    }
+
+    private fun isOpenEvent(r: Record) = when (r.type) {
+        Types.EXAM -> ExamStatus.of(r[K.STATUS]) == ExamStatus.BOOKED
+        Types.APPOINTMENT -> r[K.DONE] != "1"
+        else -> false
+    }
+
+    private fun Record.visitTitle(visits: List<Record>): Record {
+        val title = visits.filter { it == this || Agenda.sameVisit(it, this) }.joinToString(", ") { it[K.TITLE] }
+        return copy(fields = fields + (K.TITLE to Field(title, 0)))
     }
 
     private fun examDeadline(r: Record, timeline: Timeline?, items: Map<String, Record>): List<Reminder> {

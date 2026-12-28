@@ -32,6 +32,10 @@ Status: **Entwurf, wartet auf Freigabe**
 - **Termine:** Datum, Uhrzeit, Ort, Arzt/Ärztin, Begleitung, Notiz, Fragen, Dateien, Status.
 - **Besorgungen:** Kategorie, Zuständigkeit, Priorität, Preis, Link, Herkunft, Budgetsumme.
 - **Vorlagen:** Erstausstattung, Kliniktasche, Behördenwege; alle änderbar.
+- **Zeiträume:** Mutterschutz, Papamonat, Karenz je Person, in der Liste „Karenz“ und im Kalender.
+- **Fragen:** laufend sammeln, beim Termin erscheinen die offenen zum Abhaken.
+- **Import:** Einträge aus einer JSON-Datei (Format: `Import.kt`), mit Vorschau. Eigene Eingaben haben Vorrang.
+  Persönliche Importdateien gehören nicht ins Repo.
 - **Zuerst:** Kontakte, Notizen, Namensliste. **Nach der Geburt:** Impfungen, Wachstum.
 
 ## 4. Kalender und Benachrichtigungen

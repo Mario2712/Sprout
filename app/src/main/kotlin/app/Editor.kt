@@ -66,6 +66,13 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         Spec(K.TITLE, "Name"), Spec(K.GROUP, "Rolle"), Spec(K.PHONE, "Telefon", Kind.PHONE), Spec(K.PLACE, "Adresse"),
         Spec(K.LINK, "Website", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG),
     )
+    Types.PERIOD -> listOf(
+        Spec(K.TITLE, "Was? z. B. Karenz"), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON), Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE),
+        Spec(K.NOTE, "Notiz", Kind.LONG),
+    )
+    Types.QUESTION -> listOf(
+        Spec(K.TITLE, "Frage"), Spec(K.GROUP, "Für wen? z. B. Frauenärztin"), Spec(K.NOTE, "Antwort", Kind.LONG), Spec(K.DONE, "Geklärt", Kind.SWITCH),
+    )
     Types.NAME -> listOf(Spec(K.TITLE, "Name"), Spec(K.NOTE, "Notiz", Kind.LONG))
     Types.SETTINGS -> listOf(Spec(K.EDD, "Errechneter Geburtstermin", Kind.DATE), Spec(K.BIRTH, "Geburtsdatum (nach der Geburt)", Kind.DATE))
     else -> listOf(Spec(K.TITLE, "Titel"), Spec(K.NOTE, "Text", Kind.LONG))
@@ -95,6 +102,11 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
         val out = changes.toMutableMap()
         if (specs.any { it.key == K.TITLE } && values[K.TITLE].isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
         if (e.type == Types.APPOINTMENT && values[K.DATE].isNullOrBlank()) { error = "Bitte ein Datum wählen."; return }
+        if (e.type == Types.PERIOD) {
+            val (from, to) = values[K.DATE].orEmpty() to values[K.END].orEmpty()
+            if (from.isEmpty() || to.isEmpty()) { error = "Bitte Beginn und Ende wählen."; return }
+            if (to < from) { error = "Das Ende liegt vor dem Beginn."; return }
+        }
         if (e.type == Types.SETTINGS && values[K.EDD].isNullOrBlank()) { error = "Der Geburtstermin wird für alle Fristen gebraucht."; return }
         // Wer ein Datum einträgt, hat den Termin vereinbart.
         if (e.type == Types.EXAM && K.DATE in out && out[K.DATE] != "" && values[K.STATUS] == "") out[K.STATUS] = ExamStatus.BOOKED.key
@@ -132,7 +144,8 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
                 if (def.info.isNotEmpty()) Text(def.info)
             }
             specs.forEach { s -> FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) } }
-            if (values[K.DATE].orEmpty().isNotEmpty()) {
+            if (e.type == Types.APPOINTMENT || e.type == Types.EXAM && Agenda.isDone(record ?: Record(e.id, e.type)).not()) Questions(items)
+            if (e.type != Types.PERIOD && values[K.DATE].orEmpty().isNotEmpty()) {
                 OutlinedButton({ addToCalendar(context, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty(), values) }) { Text("In den Google Kalender übernehmen") }
             }
             if (e.type in WITH_FILES) {
@@ -152,7 +165,23 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
     )
 }
 
-private val WITH_FILES = setOf(Types.EXAM, Types.APPOINTMENT, Types.SHOPPING, Types.TASK, Types.NOTE)
+/** Die gesammelten offenen Fragen, beim Termin gleich zum Abhaken. */
+@Composable
+private fun Questions(items: Map<String, Record>) {
+    val repo = LocalContext.current.repo
+    // Abgehakte bleiben stehen, solange der Termin offen ist.
+    val ids = remember { Agenda.questions(items.values).map { it.id } }
+    if (ids.isEmpty()) return
+    Text("Offene Fragen", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    ids.mapNotNull { items[it] }.forEach { q ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(q[K.DONE] == "1", { repo.edit(q.id, q.type, mapOf(K.DONE to if (it) "1" else "")) }, Modifier.testTag("question-${q.id}"))
+            Text(listOf(q[K.GROUP], q[K.TITLE]).filter { it.isNotBlank() }.joinToString(": "))
+        }
+    }
+}
+
+private val WITH_FILES = setOf(Types.EXAM, Types.APPOINTMENT, Types.SHOPPING, Types.TASK, Types.NOTE, Types.PERIOD)
 
 private fun addToCalendar(c: Context, title: String, v: Map<String, String>) {
     val date = LocalDate.parse(v[K.DATE])
@@ -224,7 +253,7 @@ fun PickerField(label: String, shown: String, clear: () -> Unit, modifier: Modif
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChoiceField(label: String, options: List<Pair<String, String>>, value: String, modifier: Modifier, set: (String) -> Unit) {
+fun ChoiceField(label: String, options: List<Pair<String, String>>, value: String, modifier: Modifier, set: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(open, { open = it }) {
         OutlinedTextField(
