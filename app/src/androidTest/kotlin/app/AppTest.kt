@@ -206,7 +206,10 @@ class ScreenshotTest {
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-MORE").performClick()
         ui.onNodeWithTag("list").performScrollToNode(hasTestTag("all-files")); ui.onNodeWithTag("all-files").performClick()
-        ui.onAllNodesWithTag("file").assertCountEquals(1); shot("dateien")
+        ui.onAllNodesWithTag("file").assertCountEquals(1)
+        // Das Bild selbst muss erscheinen, nicht nur der Platzhalter
+        ui.waitUntil(10_000) { ui.onAllNodes(hasContentDescription("Foto ", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("dateien")
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-EXAMS").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
         ui.onNodeWithTag("tab-CALENDAR").performClick(); ui.onNodeWithText("Zeitstrahl").performClick(); shot("zeitstrahl")

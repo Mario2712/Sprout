@@ -125,7 +125,7 @@ object FileImport {
     }
 }
 
-fun megabytes(bytes: Long): String = String.format(Locale.GERMAN, "%.1f MB", bytes / 1024.0 / 1024.0)
+fun megabytes(bytes: Long): String = if (bytes in 1 until 1024 * 1024) "${(bytes + 1023) / 1024} KB" else String.format(Locale.GERMAN, "%.1f MB", bytes / 1024.0 / 1024.0)
 
 private fun cameraFile(c: Context) = File(c.cacheDir, "camera/foto.jpg")
 private fun shared(c: Context, f: File): Uri = FileProvider.getUriForFile(c, "${c.packageName}.files", f)
@@ -163,7 +163,11 @@ private fun Thumb(r: Record, modifier: Modifier, onClick: () -> Unit) {
         Alignment.Center,
     ) {
         if (image != null) Image(image, r[K.TITLE], Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(if (r[K.UPLOADED] == "1") "Lädt …" else "Noch nicht da", style = MaterialTheme.typography.labelMedium)
+        else {
+            // Kurz warten, sonst blitzt der Hinweis bei jedem Öffnen auf
+            val late by produceState(false) { kotlinx.coroutines.delay(1000); value = true }
+            if (late) Text(if (r[K.UPLOADED] == "1") "Lädt …" else "Noch nicht da", style = MaterialTheme.typography.labelMedium)
+        }
         val label = listOfNotNull("PDF".takeIf { FileKind.ofPath(r[K.PATH]) == FileKind.PDF }, "wartet".takeIf { r[K.UPLOADED] != "1" }).joinToString(" · ")
         if (label.isNotEmpty()) Text(
             label, Modifier.align(Alignment.BottomStart).fillMaxWidth().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)).padding(6.dp, 2.dp),
