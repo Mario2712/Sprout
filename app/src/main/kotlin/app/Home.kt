@@ -168,7 +168,7 @@ fun rememberMine(): MutableState<Boolean> {
 }
 
 @Composable
-fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit, go: (Tab) -> Unit) {
+fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit, checks: () -> Unit, go: (Tab) -> Unit) {
     val today = LocalDate.now()
     val me = LocalContext.current.repo.prefs.myName
     var mine by rememberMine()
@@ -180,6 +180,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
     val shopping = remember(items, today) { Agenda.shopping(items, t, today).values.sumOf { it.size } }
     val names = remember(items) { people(items.values) }
     val questions = remember(items) { Agenda.questions(items.values).size }
+    val hints = remember(items, today) { Checks.open(items, t, today) }
     val rows = if (showAll) focus else focus.take(4)
     // Nach der Geburt stehen die Termine des Kindes in einem eigenen Abschnitt.
     val childIds = child.map { it.record.id }.toSet()
@@ -191,6 +192,16 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
         ) {
             item { Progress(t, today); Spacer(Modifier.height(16.dp)) }
             home.next?.let { e -> item("next") { NextEvent(e, home.together, questions) { open(e.record) } } }
+            if (hints.isNotEmpty()) item("hints") {
+                val severe = hints.any { it.severe }
+                Card(checks, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("hints"),
+                    colors = CardDefaults.cardColors(if (severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer)) {
+                    Column(Modifier.padding(16.dp, 12.dp)) {
+                        Text(if (hints.size == 1) "1 Hinweis prüfen" else "${hints.size} Hinweise prüfen", style = MaterialTheme.typography.titleMedium)
+                        Text(hints.map { it.title }.distinct().take(3).joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
             if (child.isNotEmpty()) {
                 item("child") { Header("Fürs Baby") }
                 items(child, { "child-" + it.record.id }) { EntryRow(it, today, names, open) }

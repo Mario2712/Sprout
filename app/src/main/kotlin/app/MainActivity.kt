@@ -165,6 +165,7 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
                 Screen.FILES -> FilesScreen(items, close)
                 Screen.CARE -> Overlay("Untersuchungen und Impfungen", close) { ExamsScreen(visible, timeline, open) }
                 Screen.LEAVE -> Overlay("Karenz und Geld", close) { LeaveScreen(items, timeline, open, add) }
+                Screen.CHECKS -> Overlay("Hinweise", close) { ChecksScreen(items, timeline, open) { screen = Screen.LEAVE } }
                 Screen.NOTES -> Overlay("Notizen", close) { SimpleList(items, Types.NOTE, "Noch keine Notizen.", open, add) }
                 Screen.NAMES -> Overlay("Namensliste", close) { SimpleList(items, Types.NAME, "Noch keine Namen gesammelt.", open, add) }
             }
@@ -205,7 +206,7 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
         Column(Modifier.padding(pad).consumeWindowInsets(pad)) {
             (syncError.ifEmpty { fileError }).let { if (it.isNotEmpty()) Banner(it) }
             views.SaveableStateProvider(tab.name) { when (tab) {
-                Tab.HOME -> HomeScreen(items, timeline, open, add) { tab = it }
+                Tab.HOME -> HomeScreen(items, timeline, open, add, { screen = Screen.CHECKS }) { tab = it }
                 Tab.PLAN -> PlanScreen(visible, timeline, open, add)
                 Tab.LISTS -> ListsScreen(visible, timeline, open, add)
                 Tab.FILE -> AkteScreen(items, open) { screen = it }

@@ -64,7 +64,18 @@ object Leave {
             if (days(it.start, it.end) !in 28..31) warn += "Für den Familienzeitbonus muss die Familienzeit 28 bis 31 Tage dauern."
         }
 
+        blocks(items, PROTECTION).forEach {
+            if (it.start > t.edd.minusDays(56)) warn += "Der Mutterschutz beginnt 8 Wochen vor dem errechneten Termin, also am ${t.edd.minusDays(56).de()}."
+            if (it.end < protection) warn += "Der Mutterschutz dauert bis zum Ende der Schutzfrist am ${protection.de()}."
+        }
         val leave = blocks(items, LEAVE)
+        (leave + blocks(items, PART_TIME)).forEach {
+            if (it.start <= protection) warn += "${it.name()}: ${kind(it.record)} kann frühestens nach der Schutzfrist beginnen, also am ${protection.plusDays(1).de()}."
+        }
+        if (leave.zipWithNext().count { (a, b) -> a.who != b.who } > 2) warn += "Die Karenz darf höchstens zweimal geteilt werden, das sind drei Teile."
+        leave.zipWithNext().forEach { (a, b) ->
+            if (b.start > a.end.plusDays(1)) warn += "Zwischen ${a.end.de()} und ${b.start.de()} ist niemand in Karenz. Der nächste Teil muss direkt anschließen."
+        }
         leave.forEach {
             if (it.end.plusDays(1) < it.start.plusMonths(2)) warn += "${it.name()}: Die Karenz muss mindestens zwei Monate dauern."
         }
@@ -76,10 +87,23 @@ object Leave {
         for (p in blocks(items, PART_TIME)) leave.filter { it.who != p.who && it.start <= p.end && p.start <= it.end }.forEach {
             warn += "${p.name()}: Elternteilzeit ist nicht möglich, solange ${it.name()} in Karenz ist (bis ${it.end.de()})."
         }
-        leave.drop(1).forEach { info += "${it.name()}: Karenz spätestens am ${it.start.minusMonths(3).de()} beim Arbeitgeber melden, frühestens am ${it.start.minusMonths(4).de()}." }
+        notices(items, t).forEach { (r, from, until) -> info += "${r[K.ASSIGNEE].ifBlank { "Ohne Name" }}: ${kind(r)} spätestens am ${until.de()} beim Arbeitgeber melden, frühestens am ${from.de()}." }
 
         if (settings?.get(INCOME_BASED) == "1") benefit(leave, birth, info, warn)
         return Result(info, warn)
+    }
+
+    class Notice(val record: Record, val from: LocalDate, val until: LocalDate) {
+        operator fun component1() = record
+        operator fun component2() = from
+        operator fun component3() = until
+    }
+
+    /** Meldung beim Arbeitgeber: 3 bis 4 Monate vorher. Beginnt sie direkt nach der Schutzfrist, gilt deren Ende. */
+    fun notices(items: Map<String, Record>, t: Timeline): List<Notice> {
+        val protection = protectionEnd(t, items[SETTINGS_ID]?.get(TWELVE_WEEKS) == "1")
+        return (blocks(items, LEAVE) + blocks(items, PART_TIME)).filter { it.start > protection.plusDays(1) }
+            .map { Notice(it.record, it.start.minusMonths(4), it.start.minusMonths(3)) }
     }
 
     private fun Block.name() = who.ifBlank { "Ohne Name" }

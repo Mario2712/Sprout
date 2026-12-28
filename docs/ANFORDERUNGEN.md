@@ -105,6 +105,8 @@ Status: **Entwurf, wartet auf Freigabe**
 - Nach der Geburt zeigt „Heute“ das Alter und die nächsten Untersuchungen und Impfungen des Kindes.
 - Prüfung von Schutzfrist, Papamonat, Karenz und Kinderbetreuungsgeld, siehe [KARENZ.md](KARENZ.md).
 - Widget mit Woche und nächstem Termin.
+- Hinweise beim Eingeben, auf „Heute“ und als Benachrichtigung: Termin außerhalb des Zeitfensters, Mindestabstand bei Impfungen,
+  verstrichene Zeiträume, gesetzliche Fristen, knapp aufeinanderfolgende Termine, Karenzplan. „Geklärt“ blendet einen Hinweis aus.
 - Besorgungen nach Zeitpunkt: vor der Geburt, erste Wochen, ab etwa 6 Monaten, ab etwa 9–12 Monaten.
 - Impfungen mit Zeitfenster und Mindestabstand zur Vordosis, siehe [IMPFUNGEN.md](IMPFUNGEN.md).
 - Notfallnummern ohne Internet, oben rechts auf „Heute“.

@@ -35,7 +35,8 @@ object Reminders {
                     if (prefs.deadlines && r[K.DONE] != "1") taskDue(r, timeline) else emptyList()
                 else -> emptyList()
             }
-        }.plus(if (prefs.deadlines) shopping(items.values, timeline) else emptyList()).map { it.copy(at = outsideQuiet(it.at, prefs)) }.sortedBy { it.at }
+        }.plus(if (prefs.deadlines && timeline != null) notices(items, timeline) else emptyList())
+            .plus(if (prefs.deadlines) shopping(items.values, timeline) else emptyList()).map { it.copy(at = outsideQuiet(it.at, prefs)) }.sortedBy { it.at }
     }
 
     private fun isOpenEvent(r: Record) = when (r.type) {
@@ -58,6 +59,13 @@ object Reminders {
         val before = listOf(14L, 7L, 2L).filter { w.end.minusDays(it) > w.start }
         return listOf(at(r, "start", w.start, "Ab heute möglich, bis ${w.end.de()}")) +
             before.map { at(r, "end-$it", w.end.minusDays(it), "Noch $it Tage Zeit, bis ${w.end.de()}") }
+    }
+
+    private fun notices(items: Map<String, Record>, t: Timeline): List<Reminder> = Leave.notices(items, t).flatMap { (r, from, until) ->
+        val title = r.copy(fields = r.fields + (K.TITLE to Field("${Leave.kind(r)} beim Arbeitgeber melden", 0)))
+        val who = r[K.ASSIGNEE].let { if (it.isBlank()) "" else "$it: " }
+        listOf(at(title, "notice", from, "${who}Ab heute möglich, spätestens am ${until.de()}")) +
+            listOf(14L, 2L).map { at(title, "notice-$it", until.minusDays(it), "${who}Noch $it Tage Zeit, bis ${until.de()}") }
     }
 
     /** Ein Hinweis je Phase, nicht einer je Besorgung. */
@@ -99,7 +107,7 @@ object Reminders {
     private fun at(r: Record, key: String, day: LocalDate, text: String) =
         Reminder("${r.id}/$key-$day", day.atTime(MORNING), r.id, r[K.TITLE], text)
 
-    private fun isQuiet(t: LocalTime, p: ReminderPrefs) = when {
+    fun isQuiet(t: LocalTime, p: ReminderPrefs) = when {
         p.quietFrom == p.quietTo -> false
         p.quietFrom < p.quietTo -> t >= p.quietFrom && t < p.quietTo
         else -> t >= p.quietFrom || t < p.quietTo

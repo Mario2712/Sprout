@@ -47,6 +47,9 @@ object Notify {
         show(c, PARTNER, "partner", "$who hat etwas geändert", what.take(5).joinToString().ifEmpty { "Einstellungen" }, "Neue Änderungen")
     }
 
+    fun hints(c: Context, new: List<Hint>) = show(c, REMINDERS, "hints", "Bitte prüfen: ${new.map { it.title }.distinct().take(2).joinToString()}",
+        new.take(3).joinToString("\n") { it.text }, "Neuer Hinweis", Screen.CHECKS.name)
+
     fun update(c: Context, u: AppUpdate) =
         show(c, UPDATES, "update", "Neue Version ${u.versionName}", "Antippen, um sie zu installieren.", "Neue App-Version", Screen.SETTINGS.name)
 
@@ -83,12 +86,27 @@ object ReminderScheduler {
             all.filter { (_, at) -> at in (maxOf(last, now - MAX_LATE) + 1)..now }.forEach { Notify.reminder(c, it.first) }
         }
         repo.prefs.lastReminder = now
+        hints(c, now)
 
         val alarm = c.getSystemService(AlarmManager::class.java)
         val pending = PendingIntent.getBroadcast(c, 0, Intent(c, ReminderReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val next = all.firstOrNull { it.second > now }
         if (next == null) alarm.cancel(pending)
         else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.second, pending)
+    }
+
+    /** Meldet neue wichtige Hinweise einmal, nicht nachts und nicht, während die App offen ist. */
+    private fun hints(c: Context, now: Long) {
+        val repo = c.repo
+        val prefs = repo.prefs.reminderPrefs
+        val time = now.asLocal()
+        if (Reminders.isQuiet(time.toLocalTime(), prefs)) return
+        val items = Catalog.effective(repo.store.value)
+        val open = Checks.open(items, Timeline.of(items[SETTINGS_ID]) ?: return, time.toLocalDate()).filter { it.severe }
+        val known = repo.prefs.knownHints
+        val new = open.filter { known != null && it.key !in known }
+        if (new.isNotEmpty() && prefs.deadlines && !MainActivity.visible) Notify.hints(c, new)
+        repo.prefs.knownHints = open.map { it.key }.toSet()
     }
 
     private fun LocalDateTime.millis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -165,6 +183,8 @@ class SyncWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
 
 class UpdateWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
     override fun doWork(): Result = try {
+        // Auch ohne Änderung kann ein Zeitraum ablaufen.
+        ReminderScheduler.run(applicationContext)
         val prefs = applicationContext.repo.prefs
         AppUpdater.check()?.takeIf { it.versionCode > prefs.notifiedUpdate }?.let {
             Notify.update(applicationContext, it)

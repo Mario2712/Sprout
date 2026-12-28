@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import at.sprout.core.*
 
 /** Ansichten, die sich über die vier Bereiche legen. */
-enum class Screen { SEARCH, SETTINGS, EMERGENCY, FILES, CARE, LEAVE, NOTES, NAMES }
+enum class Screen { SEARCH, SETTINGS, EMERGENCY, FILES, CARE, LEAVE, NOTES, NAMES, CHECKS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,6 +122,26 @@ fun SearchScreen(items: Map<String, Record>, open: (Record) -> Unit) {
     }
 }
 
+/** Alle offenen Hinweise. „Geklärt“ gilt für beide Handys, bis sich an der Lage etwas ändert. */
+@Composable
+fun ChecksScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, leave: () -> Unit) {
+    val repo = LocalContext.current.repo
+    val hints = remember(items) { Checks.open(items, t, java.time.LocalDate.now()) }
+    ScreenList {
+        if (hints.isEmpty()) item { Text("Alles in Ordnung, keine offenen Hinweise.", Modifier.padding(top = 16.dp)) }
+        items(hints, { it.key }) { h ->
+            Card({ h.record?.let(open) ?: leave() }, Modifier.fillMaxWidth().testTag("hint"), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp)) {
+                    Text(h.title, style = MaterialTheme.typography.titleMedium)
+                    Text(h.text, color = if (h.severe) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    TextButton({ repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(h.key to "1")) }, Modifier.align(Alignment.End).testTag("resolve")) { Text("Geklärt") }
+                }
+            }
+        }
+        item { Text("Geprüft werden Zeitfenster, Impfabstände, Fristen und der Karenzplan. Die Prüfung ersetzt keine Auskunft von Ordination, Krankenkasse oder Arbeitgeber.", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
 @Composable
 private fun Setting(label: String, key: String, items: Map<String, Record>) {
     val repo = LocalContext.current.repo
@@ -160,7 +180,7 @@ fun LeaveScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit,
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Header("Prüfung")
                 Text("Gerechnet ab ${if (t.birth == null) "dem errechneten Termin" else "der Geburt"} am ${(t.birth ?: t.edd).de()}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Setting("Unsere Aufteilung: Mutter ein Jahr zu Hause, danach zwei Monate Karenz des anderen Elternteils", Leave.YEAR_PLAN, items)
+                Setting("Zeiten vorschlagen: Mutter ein Jahr zu Hause, danach zwei Monate Karenz des anderen Elternteils. Aus = ihr tragt alles selbst ein.", Leave.YEAR_PLAN, items)
                 Setting("Einkommensabhängiges Kinderbetreuungsgeld", Leave.INCOME_BASED, items)
                 Setting("Kaiserschnitt, Früh- oder Mehrlingsgeburt (12 Wochen Schutzfrist)", Leave.TWELVE_WEEKS, items)
                 result.warnings.forEach { Text("Achtung: $it", Modifier.testTag("warning"), color = MaterialTheme.colorScheme.error) }

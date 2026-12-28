@@ -183,6 +183,11 @@ class Prefs(context: Context) {
         get() = p.getLong("notifiedUpdate", 0)
         set(v) = p.edit { putLong("notifiedUpdate", v) }
 
+    /** Schon gemeldete Hinweise; null = noch nie geprüft */
+    var knownHints: Set<String>?
+        get() = p.getStringSet("knownHints", null)
+        set(v) = p.edit { putStringSet("knownHints", v) }
+
     fun flag(key: String, default: Boolean) = p.getBoolean(key, default)
     fun setFlag(key: String, v: Boolean) = p.edit { putBoolean(key, v) }
 

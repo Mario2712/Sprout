@@ -157,6 +157,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
             val short = SHORT[e.type]
             val shown = specs.filter { more || short == null || it.key in short || initial[it.key].orEmpty().isNotBlank() || it.key in e.preset || it.key == K.DONE && record != null }
             shown.forEach { s -> FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) } }
+            LiveChecks(e, record, values, items, t)
             if (shown.size < specs.size) TextButton({ more = true }, Modifier.testTag("more-fields")) { Text("Mehr Angaben") }
             if (e.type == Types.APPOINTMENT || e.type == Types.EXAM && Agenda.isDone(record ?: Record(e.id, e.type)).not()) Questions(items)
             if (e.type != Types.PERIOD && values[K.DATE].orEmpty().isNotEmpty()) {
@@ -177,6 +178,26 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
         dismissButton = { TextButton(close) { Text("Verwerfen") } },
         title = { Text("Änderungen speichern?") },
     )
+}
+
+/** Prüft schon beim Eingeben, als wäre der Eintrag gespeichert. */
+@Composable
+private fun LiveChecks(e: Editing, record: Record?, values: Map<String, String>, items: Map<String, Record>, t: Timeline) {
+    val (warnings, info) = remember(values, items) {
+        val entered = values.toMutableMap()
+        if (e.type == Types.EXAM && values[K.STATUS].isNullOrEmpty() && !values[K.DATE].isNullOrEmpty()) entered[K.STATUS] = ExamStatus.BOOKED.key
+        val r = Record(e.id, e.type, record?.fields.orEmpty() + entered.mapValues { Field(it.value, 0) })
+        val all = items + (e.id to r)
+        if (e.type == Types.PERIOD) {
+            if (Agenda.end(r) == null || r.date() == null) emptyList<String>() to emptyList()
+            else Leave.check(all, t).let { it.warnings to it.info }
+        } else Checks.record(r, all, t, LocalDate.now()).map { it.text } to emptyList<String>()
+    }
+    if (warnings.isEmpty() && info.isEmpty()) return
+    Column(Modifier.testTag("live-checks"), Arrangement.spacedBy(8.dp)) {
+        warnings.forEach { Text("Achtung: $it", color = MaterialTheme.colorScheme.error) }
+        info.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 }
 
 /** Die gesammelten offenen Fragen, beim Termin gleich zum Abhaken. */

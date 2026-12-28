@@ -82,6 +82,17 @@ class UiTest {
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithTag("save").performClick()
         assertEquals("booked", context.repo.store.value.records["exam:su5"]!![K.STATUS])
+        // Heute ist 40+0, vorgesehen ist SSW 35–38: Hinweis beim Eintrag und auf „Heute“
+        scrollTo(hasText("Schwangerenuntersuchung 5", substring = true)).performClick()
+        ui.onNodeWithText("liegt nach dem vorgesehenen Zeitraum", substring = true).performScrollTo().assertExists()
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("tab-HOME").performClick()
+        scrollTo(hasTestTag("hints")).performClick()
+        ui.onAllNodesWithTag("resolve")[0].performClick()
+        assertEquals(1, context.repo.store.value.records[SETTINGS_ID]!!.fields.keys.count { it.startsWith("ok:") })
+        ui.onNodeWithContentDescription("Zurück").performClick()
+
+        ui.onNodeWithTag("tab-PLAN").performClick()
 
         // Monat und Balkenplan zeigen sie an; ein Monat lässt sich vergrößern, eine Gruppe zuklappen
         ui.onNodeWithTag("plan-MONTH").performClick()
@@ -167,6 +178,9 @@ class UiTest {
         ui.onNodeWithTag("save").performClick()
         ui.onNodeWithText("Bitte Beginn und Ende wählen.").assertExists()
         for (f in listOf("date", "end")) { ui.onNodeWithTag("field-$f").performScrollTo().performClick(); ui.onNodeWithText("OK").performClick() }
+        // Die Prüfung erscheint schon vor dem Speichern
+        ui.onNodeWithTag("live-checks").performScrollTo().assertExists()
+        ui.onNodeWithText("Tag nach der Geburt", substring = true).assertExists()
         ui.onNodeWithTag("save").performClick()
         scrollTo(hasText("Papamonat")).assertExists()
         scrollTo(hasText("Tag nach der Geburt", substring = true)).assertExists()
@@ -274,6 +288,8 @@ class ScreenshotTest {
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("headline").assertTextEquals("Woche 23")
         shot("start")
+        ui.onNodeWithTag("list").performScrollToNode(hasTestTag("hints")); ui.onNodeWithTag("hints").performClick(); shot("hinweise")
+        ui.onNodeWithContentDescription("Zurück").performClick()
         // Eintrag mit erfundenem Bild: in der Untersuchung, im Vollbild und in der Übersicht
         val picture = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(picture).apply {
@@ -340,6 +356,25 @@ class DeviceTest {
         ReminderScheduler.run(context, start.minusMinutes(50).ms())
         Thread.sleep(1000)
         assertTrue(active().isEmpty())
+    }
+
+    @Test fun neuerHinweisWirdEinmalGemeldet() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val noon = LocalDate.now().atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun active() = manager.activeNotifications.filter { it.tag == "hints" }
+        val before = context.repo.store.value.records[SETTINGS_ID]
+        MainActivity.visible = true // der Aufruf in edit soll hier noch nichts melden
+        context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to "${LocalDate.now().plusDays(123)}", K.BIRTH to ""))
+        context.repo.prefs.knownHints = emptySet()
+        MainActivity.visible = false
+        ReminderScheduler.run(context, noon)
+        waitUntil { active().size == 1 }
+        assertEquals("Neuer Hinweis", active().single().notification.publicVersion.extras.getString("android.title"))
+        manager.cancelAll(); waitUntil { active().isEmpty() }
+        ReminderScheduler.run(context, noon)
+        Thread.sleep(1000)
+        assertTrue(active().isEmpty())
+        before?.let { context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to it[K.EDD], K.BIRTH to it[K.BIRTH])) }
     }
 
     @Test fun widgetZeigtWocheUndTermin() {

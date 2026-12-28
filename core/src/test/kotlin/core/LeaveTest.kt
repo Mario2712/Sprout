@@ -91,6 +91,55 @@ class LeaveTest {
         assertTrue(Import.preview(Import.apply(plan, i, 9, "A"), i).isEmpty())
     }
 
+    @Test fun `selbst eingetragene Zeiten werden geprueft`() {
+        fun has(s: Store, text: String) = assertTrue(s.check().warnings.any { text in it }, "$text: ${s.check().warnings}")
+        has(plan.p("m", "Mutterschutz", "Anna", "2031-01-20", "2031-04-26"), "8 Wochen vor dem errechneten Termin, also am 4.1.2031")
+        has(plan.p("m", "Mutterschutz", "Anna", "2031-01-04", "2031-04-20"), "bis zum Ende der Schutzfrist am 26.4.2031")
+        has(plan.p("k1", "Karenz", "Anna", "2031-04-20", "2032-02-29"), "frühestens nach der Schutzfrist")
+        has(plan.p("k2", "Karenz", "Ben", "2032-04-01", "2032-06-30"), "direkt anschließen")
+        has(plan.p("k3", "Karenz", "Anna", "2032-03-31", "2032-05-30").p("k4", "Karenz", "Ben", "2032-05-31", "2032-07-30"), "höchstens zweimal")
+        // Erinnerung an die Meldung wandert mit dem selbst gewählten Beginn
+        val r = Reminders.all(plan.p("k2", "Karenz", "Ben", "2032-03-01", "2032-04-30")).filter { it.recordId == "k2" }
+        assertEquals(listOf("2031-11-01", "2031-11-17", "2031-11-29"), r.map { "${it.at.toLocalDate()}" })
+    }
+
+    @Test fun `Untersuchungen, Impfungen, Fristen und Termine werden geprueft`() {
+        val today = LocalDate.of(2030, 9, 1) // SSW 15
+        fun Store.e(id: String, vararg f: Pair<String, String>) = Merge.edit(this, id, Catalog.base[id]?.type ?: Types.APPOINTMENT, mapOf(*f), 3, "A")
+        fun Store.hints(id: String, day: LocalDate = today) = items().let { Checks.record(it.getValue(id), it, t(), day) }
+        val su2 = Catalog.window(Catalog.exam("exam:su2")!!, base.t(), base.items())
+        fun at(d: LocalDate) = base.e("exam:su2", K.STATUS to "booked", K.DATE to "$d")
+        assertTrue(at(su2.start).hints("exam:su2").isEmpty()); assertTrue(at(su2.end).hints("exam:su2").isEmpty())
+        assertTrue("liegt vor" in at(su2.start.minusDays(1)).hints("exam:su2").single().text)
+        assertTrue(at(su2.end.plusDays(1)).hints("exam:su2").single().let { "liegt nach" in it.text && "Kinderbetreuungsgeld" in it.text && it.severe })
+        assertTrue(base.hints("exam:su2", su2.end).isEmpty())
+        assertTrue(base.hints("exam:su2", su2.end.plusDays(1)).single().severe)
+        assertTrue(base.hints("exam:nipt", su2.end).isEmpty()) // nicht eingeplant
+        assertTrue("Zukunft" in base.e("exam:su2", K.STATUS to "done", K.DATE to "${su2.start}").hints("exam:su2").single().text)
+
+        val born = base.s(K.BIRTH to "2031-03-01").e("vac:6fach1", K.STATUS to "done", K.DATE to "2031-05-20")
+        assertTrue("Mindestabstand" in born.e("vac:6fach2", K.STATUS to "booked", K.DATE to "2031-07-19").hints("vac:6fach2").single().text)
+        assertTrue(born.e("vac:6fach2", K.STATUS to "booked", K.DATE to "2031-07-20").hints("vac:6fach2").isEmpty())
+        assertTrue("liegt nach" in born.e("vac:rota2", K.STATUS to "booked", K.DATE to "2031-09-01").hints("vac:rota2").single().text)
+
+        assertTrue(base.hints("task:papamonat").isEmpty())
+        val late = base.e("task:papamonat", K.DUE to "2030-12-20")
+        assertTrue(late.hints("task:papamonat").single().severe)
+        assertTrue(late.e("task:papamonat", K.DONE to "1").hints("task:papamonat").isEmpty())
+
+        val two = base.e("a1", K.TITLE to "Eins", K.DATE to "2030-09-05", K.TIME to "10:00", K.PLACE to "X").e("a2", K.TITLE to "Zwei", K.DATE to "2030-09-05", K.TIME to "10:30", K.PLACE to "Y")
+        assertTrue("Zwei" in two.hints("a1").single().text)
+        assertTrue(two.e("a2", K.TIME to "11:00").hints("a1").isEmpty())
+        assertTrue(two.e("a2", K.TIME to "10:00", K.PLACE to "X").hints("a1").isEmpty())
+
+        // „Geklärt“ blendet aus, eine neue Lage kommt wieder
+        val open = Checks.open(late.items(), late.t(), today)
+        assertEquals(1, open.size)
+        val ok = late.s(open.single().key to "1")
+        assertTrue(Checks.open(ok.items(), ok.t(), today).isEmpty())
+        assertEquals(1, ok.let { Merge.edit(it, "task:papamonat", Types.TASK, mapOf(K.DUE to "2030-12-21"), 4, "A") }.let { Checks.open(it.items(), it.t(), today) }.size)
+    }
+
     @Test fun `Suche findet Woerter in allen Feldern`() {
         val s = plan.let { Merge.edit(it, "n", Types.NOTE, mapOf(K.TITLE to "Größe", K.NOTE to "Kinderwagen für Oma"), 3, "A") }
             .let { Merge.edit(it, "x", Types.NOTE, mapOf(K.TITLE to "Größe alt", K.DELETED to "1"), 3, "A") }
