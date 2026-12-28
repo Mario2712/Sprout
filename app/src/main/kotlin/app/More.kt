@@ -132,6 +132,12 @@ private fun QuietTime(label: String, key: String, default: String) {
     if (open) TimeDialog(v, { open = false }) { v = it; open = false; context.repo.prefs.setTime(key, it); ReminderScheduler.run(context) }
 }
 
+/** Die zwei Schritte nach außen, im Test austauschbar. */
+object DropboxLogin {
+    var openBrowser: (android.content.Context, String) -> Unit = { c, url -> c.tryStart(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    var exchange: (String, Pkce) -> String = { code, pkce -> DropboxClient.exchangeCode(BuildConfig.DROPBOX_APP_KEY, code, pkce) }
+}
+
 @Composable
 private fun DropboxSection(joining: Boolean = false) {
     val context = LocalContext.current
@@ -178,17 +184,21 @@ private fun DropboxSection(joining: Boolean = false) {
             Button({
                 val pkce = Pkce()
                 verifier = pkce.verifier
-                context.tryStart(Intent(Intent.ACTION_VIEW, Uri.parse(pkce.authorizeUrl(BuildConfig.DROPBOX_APP_KEY))))
+                DropboxLogin.openBrowser(context, pkce.authorizeUrl(BuildConfig.DROPBOX_APP_KEY))
             }) { Text("1. Bei Dropbox anmelden") }
             if (verifier.isNotEmpty()) {
-                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("2. Code von Dropbox einfügen") }, singleLine = true)
+                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth().testTag("code"), label = { Text("2. Code von Dropbox einfügen") }, singleLine = true)
                 Button({
+                    // Jetzt festhalten: Der Hintergrundteil läuft erst später.
+                    val (enteredCode, enteredFolder, pkce) = Triple(code, folder, Pkce(verifier))
                     background("Verbunden.") {
-                        repo.prefs.folder = folder
-                        repo.prefs.refreshToken = DropboxClient.exchangeCode(BuildConfig.DROPBOX_APP_KEY, code, Pkce(verifier))
+                        val token = DropboxLogin.exchange(enteredCode, pkce)
+                        repo.prefs.folder = enteredFolder
+                        repo.prefs.refreshToken = token
+                        // Der Code gilt nur einmal.
+                        code = ""; verifier = ""
                         sync()
                     }
-                    code = ""
                 }, enabled = code.isNotBlank() && !busy) { Text("Verbinden") }
             }
         }

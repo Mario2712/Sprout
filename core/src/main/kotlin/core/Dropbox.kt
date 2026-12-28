@@ -168,7 +168,8 @@ class DropboxClient(
             c.outputStream.use { it.write(form(*params).toByteArray()) }
             val code = c.responseCode
             if (code == 400 || code == 401) {
-                throw DropboxAuthException("Dropbox hat den Zugang abgelehnt. Bitte neu verbinden.")
+                val reason = runCatching { parse(c.errorText()).text("error_description") }.getOrNull()
+                throw DropboxAuthException("Dropbox hat den Zugang abgelehnt. Bitte neu anmelden." + reason?.let { " ($it)" }.orEmpty())
             }
             c.check(code)
             return parse(c.inputStream.use { it.readBytes().decodeToString() })
@@ -188,7 +189,13 @@ private fun connect(url: String) = (URI(url).toURL().openConnection() as HttpURL
 private fun HttpURLConnection.errorText() = errorStream?.use { it.readBytes().decodeToString() }.orEmpty()
 
 private fun HttpURLConnection.check(code: Int) {
-    if (code == 401) throw ExpiredToken()
+    if (code == 401) {
+        if ("missing_scope" in errorText()) {
+            throw DropboxAuthException("Der Dropbox-App fehlt eine Berechtigung. Bitte auf dropbox.com unter „Permissions“ " +
+                "files.metadata.read, files.content.read und files.content.write einschalten und hier neu anmelden.")
+        }
+        throw ExpiredToken()
+    }
     if (code !in 200..299) throw IOException("Dropbox antwortet mit Fehler $code: ${errorText().take(200)}")
 }
 

@@ -128,6 +128,33 @@ class SyncTest {
         }
     }
 
+    @Test fun `Code wird unveraendert gesendet, Ablehnung und fehlende Rechte werden erklaert`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var sent = ""
+        server.createContext("/") { x ->
+            sent = x.requestBody.readBytes().decodeToString()
+            val (code, text) = when {
+                x.requestURI.path != "/oauth2/token" -> 401 to """{"error_summary":"missing_scope/."}"""
+                "code=gut&" in sent -> 200 to """{"refresh_token":"dauerhaft"}"""
+                "refresh_token" in sent -> 200 to """{"access_token":"t"}"""
+                else -> 400 to """{"error":"invalid_grant","error_description":"code expired"}"""
+            }
+            x.sendResponseHeaders(code, text.length.toLong()); x.responseBody.use { it.write(text.toByteArray()) }
+        }
+        server.start()
+        try {
+            val h = "http://127.0.0.1:${server.address.port}"
+            assertEquals("dauerhaft", DropboxClient.exchangeCode("k", " gut\n", Pkce("geheim"), h))
+            assertTrue("code_verifier=geheim" in sent && "client_id=k" in sent, sent)
+            val e = assertFailsWith<DropboxAuthException> { DropboxClient.exchangeCode("k", "alt", Pkce("geheim"), h) }
+            assertTrue("code expired" in e.message!!)
+            val scope = assertFailsWith<DropboxAuthException> { DropboxClient("k", "r", "", h, h).download("/x") }
+            assertTrue("files.content.read" in scope.message!!)
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test fun `PKCE nach RFC 7636`() {
         val url = Pkce("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").authorizeUrl("k")
         assertTrue("code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&" in url)

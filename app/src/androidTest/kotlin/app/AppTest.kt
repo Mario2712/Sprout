@@ -122,6 +122,35 @@ class UiTest {
     }
 }
 
+/** Anmeldung bei der Einrichtung; Browser und Dropbox-Antwort sind ersetzt. */
+class LoginTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun codeKommtBeiDropboxAn() {
+        org.junit.Assume.assumeTrue(BuildConfig.DROPBOX_APP_KEY.isNotEmpty())
+        val (browser, exchange) = DropboxLogin.openBrowser to DropboxLogin.exchange
+        var url = ""
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+        DropboxLogin.openBrowser = { _, u -> url = u }
+        DropboxLogin.exchange = { code, pkce -> sent += code to pkce.authorizeUrl(BuildConfig.DROPBOX_APP_KEY); throw DropboxAuthException("Abgelehnt im Test") }
+        try {
+            ui.onNodeWithTag("name").performTextInput("Test")
+            ui.onNodeWithTag("folder").performScrollTo().performTextInput("Familie/Baby")
+            ui.onNodeWithText("1. Bei Dropbox anmelden").performScrollTo().performClick()
+            ui.onNodeWithTag("code").performScrollTo().performTextInput("abc123")
+            ui.onNodeWithText("Verbinden").performScrollTo().performClick()
+            ui.waitUntil(10_000) { ui.onAllNodes(hasText("Abgelehnt im Test")).fetchSemanticsNodes().isNotEmpty() }
+            // Der Code gehört zur geöffneten Seite und bleibt nach einem Fehler stehen
+            assertEquals(listOf("abc123" to url), sent.toList())
+            ui.onNodeWithTag("code").assertTextContains("abc123")
+            assertNull(context.repo.prefs.refreshToken)
+        } finally {
+            DropboxLogin.openBrowser = browser
+            DropboxLogin.exchange = exchange
+        }
+    }
+}
+
 /** Bilder mit erfundenen Daten, damit man das Aussehen nach jedem Build prüfen kann. */
 class ScreenshotTest {
     @get:Rule(order = 0) val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)

@@ -28,6 +28,8 @@ run() {
 adb install "$NEW"; adb install "$TESTS"
 run UiTest
 adb shell pm clear "$APP"
+run LoginTest
+adb shell pm clear "$APP"
 run ScreenshotTest
 # Auch ins Protokoll, damit man die Bilder ohne Download der Artefakte ansehen kann
 for n in start impfungen zeitstrahl listen notfall; do
