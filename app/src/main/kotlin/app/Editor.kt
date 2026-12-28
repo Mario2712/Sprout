@@ -35,6 +35,14 @@ private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEX
 
 private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
 
+/** Was sofort sichtbar ist. Alles Übrige steht unter „Mehr Angaben“ oder ist schon ausgefüllt. */
+private val SHORT = mapOf(
+    Types.EXAM to setOf(K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.COMPANION),
+    Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.COMPANION),
+    Types.SHOPPING to setOf(K.TITLE, K.PHASE, K.ASSIGNEE),
+    Types.TASK to setOf(K.TITLE, K.DUE, K.ASSIGNEE),
+)
+
 private val eventSpecs = listOf(
     Spec(K.DATE, "Datum", Kind.DATE), Spec(K.TIME, "Uhrzeit", Kind.TIME), Spec(K.PLACE, "Ort"),
     Spec(K.DOCTOR, "Arzt/Ärztin"), Spec(K.COMPANION, "Wer geht mit?", Kind.PERSON),
@@ -67,7 +75,7 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         Spec(K.LINK, "Website", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.PERIOD -> listOf(
-        Spec(K.TITLE, "Was? z. B. Karenz"), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON), Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE),
+        Spec(K.GROUP, "Art", Kind.CHOICE, options(Leave.PROTECTION, Leave.DADDY_MONTH, Leave.LEAVE, "Anderes")), Spec(K.TITLE, "Bezeichnung"), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON), Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE),
         Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.QUESTION -> listOf(
@@ -93,6 +101,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
     ) }
     var values by rememberSaveable(e.id) { mutableStateOf(HashMap(initial + e.preset)) }
     var error by remember { mutableStateOf("") }
+    var more by rememberSaveable(e.id) { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
     val changes = values.filter { (k, v) -> v != initial[k] }
     val back = { if (changes.isEmpty() || record == null && changes == e.preset) close() else askDiscard = true }
@@ -100,7 +109,9 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
 
     fun save(stay: Boolean = false) {
         val out = changes.toMutableMap()
-        if (specs.any { it.key == K.TITLE } && values[K.TITLE].isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
+        // Die Art reicht als Bezeichnung.
+        if (e.type == Types.PERIOD && values[K.TITLE].isNullOrBlank() && !values[K.GROUP].isNullOrBlank()) out[K.TITLE] = values.getValue(K.GROUP)
+        if (specs.any { it.key == K.TITLE } && (out[K.TITLE] ?: values[K.TITLE]).isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
         if (e.type == Types.APPOINTMENT && values[K.DATE].isNullOrBlank()) { error = "Bitte ein Datum wählen."; return }
         if (e.type == Types.PERIOD) {
             val (from, to) = values[K.DATE].orEmpty() to values[K.END].orEmpty()
@@ -143,7 +154,10 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
                 if (def.kbg) Text("Voraussetzung für das Kinderbetreuungsgeld in voller Höhe.", color = MaterialTheme.colorScheme.primary)
                 if (def.info.isNotEmpty()) Text(def.info)
             }
-            specs.forEach { s -> FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) } }
+            val short = SHORT[e.type]
+            val shown = specs.filter { more || short == null || it.key in short || initial[it.key].orEmpty().isNotBlank() || it.key in e.preset || it.key == K.DONE && record != null }
+            shown.forEach { s -> FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) } }
+            if (shown.size < specs.size) TextButton({ more = true }, Modifier.testTag("more-fields")) { Text("Mehr Angaben") }
             if (e.type == Types.APPOINTMENT || e.type == Types.EXAM && Agenda.isDone(record ?: Record(e.id, e.type)).not()) Questions(items)
             if (e.type != Types.PERIOD && values[K.DATE].orEmpty().isNotEmpty()) {
                 OutlinedButton({ addToCalendar(context, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty(), values) }) { Text("In den Google Kalender übernehmen") }

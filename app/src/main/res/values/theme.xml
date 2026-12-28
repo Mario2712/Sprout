@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_background">#1E5B3A</color>
+    <color name="widget_accent">#8FD6A8</color>
     <style name="Theme.Sprout" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
     </style>

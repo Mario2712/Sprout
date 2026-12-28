@@ -87,6 +87,9 @@ object Types {
 
 const val SETTINGS_ID = "settings"
 
+/** Statt eines Namens: beide zuständig */
+const val BOTH = "Beide"
+
 /** Namen aller, die schon etwas eingetragen haben. */
 fun people(records: Collection<Record>): List<String> = records.asSequence()
     .flatMap { it.fields.values }.filter { it.t > 0 }.map { it.by.substringBefore('|').trim() }

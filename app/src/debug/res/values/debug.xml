@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Sprout Debug</string>
     <color name="icon_background">#C2570C</color>
+    <color name="widget_accent">#FFB07A</color>
 </resources>

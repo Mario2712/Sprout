@@ -60,7 +60,7 @@ object Import {
 
     /** Personen in der Datei, z. B. „Mama“, die in der App anders heißen können. */
     fun people(items: List<Item>): List<String> =
-        items.flatMap { i -> PERSON.mapNotNull { i.fields[it] } }.filter { it.isNotBlank() && it != "Beide" }.distinct()
+        items.flatMap { i -> PERSON.mapNotNull { i.fields[it] } }.filter { it.isNotBlank() && it != BOTH }.distinct()
 
     fun rename(items: List<Item>, names: Map<String, String>): List<Item> = items.map { i ->
         i.copy(fields = i.fields.mapValues { (k, v) -> if (k in PERSON) names[v] ?: v else v })

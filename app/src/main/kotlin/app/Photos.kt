@@ -287,6 +287,40 @@ private fun FileViewer(r: Record, close: () -> Unit) = Dialog(close, DialogPrope
     )
 }
 
+/** Die letzten Dateien, dahinter „Alle“. */
+@Composable
+fun RecentFiles(items: Map<String, Record>, all: () -> Unit) {
+    val files = remember(items) { Files.all(items) }
+    var shown by remember { mutableStateOf<String?>(null) }
+    Column {
+        if (files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            files.take(3).forEach { r -> key(r.id) { Thumb(r, Modifier.weight(1f).aspectRatio(1f)) { shown = r.id } } }
+            repeat(3 - files.size) { Spacer(Modifier.weight(1f)) }
+        }
+        TextButton(all, Modifier.testTag("all-files")) { Text("Alle ansehen (${files.size}) · ${megabytes(Files.used(items))} von 1 GB") }
+        if (Files.nearlyFull(items)) Text("Der Speicher ist fast voll. Lösche nicht mehr benötigte Dateien; ihr Platz wird nach 30 Tagen frei.",
+            color = MaterialTheme.colorScheme.error)
+    }
+    shown?.let { id -> items[id]?.takeIf { !it.deleted }?.let { FileViewer(it) { shown = null } } }
+}
+
+/** Was die andere Person in den letzten zwei Wochen hinzugefügt hat. */
+@Composable
+fun LatestFile(items: Map<String, Record>, me: String, open: (Record) -> Unit) {
+    val since = System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000
+    val r = remember(items) { Files.all(items).firstOrNull { f -> f.fields[K.PATH]?.let { it.t > since && displayName(it.by) != me } == true } } ?: return
+    val parent = items[r[K.PARENT]] ?: return
+    Card({ open(parent) }, Modifier.fillMaxWidth().padding(top = 12.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+        Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Thumb(r, Modifier.size(64.dp)) { open(parent) }
+            Column(Modifier.weight(1f)) {
+                Text("Neu von ${displayName(r.fields.getValue(K.PATH).by)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(parent[K.TITLE], style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
 /** Alle Dateien auf einen Blick. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

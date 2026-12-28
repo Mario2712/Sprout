@@ -38,8 +38,8 @@ class UiTest {
         ui.onNodeWithTag("edd").performScrollTo().performClick()
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithTag("start").performScrollTo().performClick()
-        waitFor(hasTestTag("ssw"))
-        ui.onNodeWithTag("ssw").assertTextEquals("41. SSW")
+        waitFor(hasTestTag("headline"))
+        ui.onNodeWithTag("headline").assertTextEquals("Woche 41")
 
         // Besorgung anlegen, abhaken, löschen, wiederherstellen
         ui.onNodeWithTag("tab-LISTS").performClick()
@@ -47,7 +47,9 @@ class UiTest {
         ui.onNodeWithTag("save").performClick()
         ui.onNodeWithText("Bitte einen Titel eingeben.").assertExists()
         ui.onNodeWithTag("field-title").performTextInput("AAA Testwagen")
-        ui.onNodeWithTag("field-price").performTextInput("99,90")
+        ui.onNodeWithTag("field-price").assertDoesNotExist()
+        ui.onNodeWithTag("more-fields").performScrollTo().performClick()
+        ui.onNodeWithTag("field-price").performScrollTo().performTextInput("99,90")
         ui.onNodeWithTag("save").performClick()
         ui.onNodeWithTag("budget").assertTextContains("99,90 €", substring = true)
         val id = context.repo.store.value.records.values.single { it.type == Types.SHOPPING }.id
@@ -56,12 +58,24 @@ class UiTest {
         scrollTo(hasText("AAA Testwagen")).performClick()
         ui.onNodeWithContentDescription("In den Papierkorb").performClick()
         assertTrue(context.repo.store.value.records[id]!!.deleted)
-        ui.onNodeWithTag("tab-MORE").performClick()
+        ui.onNodeWithTag("tab-FILE").performClick()
+        ui.onNodeWithTag("settings").performClick()
         scrollTo(hasText("Wiederherstellen")).performClick()
         assertFalse(context.repo.store.value.records[id]!!.deleted)
+        ui.onNodeWithContentDescription("Zurück").performClick()
+
+        // Suche öffnet den gefundenen Eintrag
+        ui.onNodeWithTag("search").performClick()
+        ui.onNodeWithTag("query").performTextInput("testwagen aaa")
+        scrollTo(hasText("AAA Testwagen")).performClick()
+        ui.onNodeWithTag("field-price").assertTextContains("99,90")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("query").assertTextContains("testwagen aaa")
+        ui.onNodeWithContentDescription("Zurück").performClick()
 
         // Untersuchung: Datum eintragen setzt den Status auf „Vereinbart“
-        ui.onNodeWithTag("tab-EXAMS").performClick()
+        ui.onNodeWithTag("tab-PLAN").performClick()
+        ui.onNodeWithTag("plan-CARE").performClick()
         ui.onNodeWithTag("kbg").assertTextContains("0 von 10", substring = true)
         scrollTo(hasText("Schwangerenuntersuchung 5", substring = true)).performClick()
         ui.onNodeWithTag("field-date").performScrollTo().performClick()
@@ -69,17 +83,23 @@ class UiTest {
         ui.onNodeWithTag("save").performClick()
         assertEquals("booked", context.repo.store.value.records["exam:su5"]!![K.STATUS])
 
-        // Kalender und Zeitleiste zeigen sie an
-        ui.onNodeWithTag("tab-CALENDAR").performClick()
+        // Monat und Balkenplan zeigen sie an; ein Monat lässt sich vergrößern, eine Gruppe zuklappen
+        ui.onNodeWithTag("plan-MONTH").performClick()
         scrollTo(hasText("Schwangerenuntersuchung 5")).assertExists()
-        ui.onNodeWithText("Zeitstrahl").performClick()
-        scrollTo(hasText("Schwangerenuntersuchung 5")).assertExists()
-        scrollTo(hasTestTag("today")).assertExists()
-        ui.onNodeWithText("Aufgaben").performScrollTo().performClick()
-        scrollTo(hasText("Papamonat beim Arbeitgeber ankündigen")).assertExists()
+        ui.onNodeWithTag("plan-PATH").performClick()
+        scrollTo(hasTestTag("bar-exam:su5")).assertExists()
+        ui.onNodeWithTag("month-${java.time.YearMonth.now()}").performClick()
+        scrollTo(hasTestTag("bar-exam:su5")).assertExists()
+        ui.onNodeWithTag("zoom-out").performClick()
+        scrollTo(hasText("Untersuchungen und Termine")).performClick()
+        ui.onNodeWithTag("bar-exam:su5").assertDoesNotExist()
+        scrollTo(hasText("Untersuchungen und Termine", substring = true)).performClick()
+        scrollTo(hasTestTag("bar-exam:su5")).performClick()
+        ui.onNodeWithTag("field-status").assertExists()
+        ui.onNodeWithContentDescription("Zurück").performClick()
 
         // Impfungen: selbst zu zahlende lassen sich ausplanen
-        ui.onNodeWithTag("tab-EXAMS").performClick()
+        ui.onNodeWithTag("plan-CARE").performClick()
         ui.onNodeWithTag("vaccines").performClick()
         scrollTo(hasText("6-fach-Impfung, 1. Dosis")).assertExists()
         scrollTo(hasText("FSME (Zecken)")).performClick()
@@ -89,6 +109,7 @@ class UiTest {
         scrollTo(hasText("FSME (Zecken)")).assertExists() // weiterhin bei den Impfungen
 
         // Notfallnummern
+        ui.onNodeWithTag("tab-HOME").performClick()
         ui.onNodeWithTag("emergency").performClick()
         ui.onNodeWithText("144").assertExists()
         scrollTo(hasText("Hebamme eintragen")).performClick()
@@ -109,11 +130,12 @@ class UiTest {
         ui.onNodeWithTag("save").performClick()
         val task = context.repo.store.value.records.values.single { it[K.TITLE] == "BBB Aufgabe" }
         assertEquals("Beide", task[K.ASSIGNEE])
+        // Mehr als vier offene Aufgaben: erst nach „Alle ansehen“ steht jede da
+        scrollTo(hasTestTag("show-all")).performClick()
         scrollTo(hasTestTag("todo-${task.id}")).performClick()
         assertEquals("1", context.repo.store.value.records[task.id]!![K.DONE])
         scrollTo(hasTestTag("todo-${task.id}")).assertIsOn()
-        scrollTo(hasTestTag("todo-exam:su5")).performClick()
-        assertEquals("done", context.repo.store.value.records["exam:su5"]!![K.STATUS])
+        scrollTo(hasTestTag("next")).assert(hasText("Schwangerenuntersuchung 5"))
 
         // Neue Notiz speichern und gleich anhängen; Drehen verliert den offenen Eintrag nicht
         ui.onNodeWithTag("new").performClick()
@@ -131,29 +153,40 @@ class UiTest {
         ui.onNodeWithTag("field-title").performTextInput("DDD Frage")
         ui.onNodeWithTag("save").performClick()
         val question = context.repo.store.value.records.values.single { it.type == Types.QUESTION }.id
-        ui.onNodeWithTag("tab-EXAMS").performClick()
-        ui.onNodeWithText("Untersuchungen").performClick()
+        ui.onNodeWithTag("tab-PLAN").performClick()
+        ui.onNodeWithTag("exams").performClick()
         scrollTo(hasText("Schwangerenuntersuchung 4", substring = true)).performClick()
         ui.onNodeWithTag("question-$question").performScrollTo().performClick()
         ui.onNodeWithTag("question-$question").assertIsOn()
         assertEquals("1", context.repo.store.value.records[question]!![K.DONE])
         ui.onNodeWithContentDescription("Zurück").performClick()
-        ui.onNodeWithTag("tab-LISTS").performClick()
-        ui.onNodeWithTag("list-PERIODS").performScrollTo().performClick()
+        ui.onNodeWithTag("tab-FILE").performClick()
+        scrollTo(hasTestTag("open-LEAVE")).performClick()
         ui.onNodeWithTag("add").performClick()
         ui.onNodeWithTag("field-title").performTextInput("Papamonat")
         ui.onNodeWithTag("save").performClick()
         ui.onNodeWithText("Bitte Beginn und Ende wählen.").assertExists()
         for (f in listOf("date", "end")) { ui.onNodeWithTag("field-$f").performScrollTo().performClick(); ui.onNodeWithText("OK").performClick() }
         ui.onNodeWithTag("save").performClick()
-        scrollTo(hasText("1 Tag", substring = true)).assertExists()
+        scrollTo(hasText("Papamonat")).assertExists()
+        scrollTo(hasText("Tag nach der Geburt", substring = true)).assertExists()
+
+        // Mit dem Geburtsdatum schlägt die App neue Zeiträume vor; geändert wird erst nach „Übernehmen“
+        val period = context.repo.store.value.records.values.single { it.type == Types.PERIOD }.id
+        context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.BIRTH to "${LocalDate.now()}"))
+        waitFor(hasTestTag("list"))
+        assertEquals("${LocalDate.now()}", context.repo.store.value.records[period]!![K.DATE])
+        scrollTo(hasTestTag("adjust")).performClick()
+        assertEquals("${LocalDate.now().plusDays(1)}", context.repo.store.value.records[period]!![K.DATE])
+        ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-HOME").performClick()
 
         // Drehen und Neustart der Ansicht verlieren nichts
         ui.activityRule.scenario.recreate()
         waitFor(hasTestTag("tab-HOME"))
         ui.onNodeWithTag("tab-HOME").performClick()
-        scrollTo(hasTestTag("ssw")).assertExists()
+        ui.onNodeWithTag("headline").assertTextEquals("Heute geboren")
+        scrollTo(hasText("Fürs Baby")).assertExists()
     }
 }
 
@@ -234,8 +267,8 @@ class ScreenshotTest {
         add("exam:su2", Types.EXAM, K.STATUS to "done", K.DATE to "${today.minusDays(20)}")
         add("exam:su3", Types.EXAM, K.STATUS to "booked", K.DATE to "${today.plusDays(4)}", K.TIME to "10:30", K.PLACE to "Ordination", K.COMPANION to "Beide")
         add("y", Types.TASK, K.TITLE to "Hebamme anrufen", K.DUE to "$today", K.ASSIGNEE to "Ben")
-        ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("ssw")).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithTag("ssw").assertTextEquals("23. SSW")
+        ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("headline").assertTextEquals("Woche 23")
         shot("start")
         // Eintrag mit erfundenem Bild: in der Untersuchung, im Vollbild und in der Übersicht
         val picture = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
@@ -246,7 +279,7 @@ class ScreenshotTest {
         }
         val source = java.io.File(context.cacheDir, "test.jpg").apply { outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
         repeat(2) { FileImport.add(context, "exam:su3", "Test", android.net.Uri.fromFile(source)) }
-        ui.onNodeWithTag("tab-EXAMS").performClick()
+        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-CARE").performClick()
         ui.onNodeWithTag("list").performScrollToNode(hasText("Schwangerenuntersuchung 3", substring = true))
         ui.onNode(hasText("Schwangerenuntersuchung 3", substring = true)).performClick()
         ui.onAllNodesWithTag("file")[0].performScrollTo(); shot("anhang")
@@ -254,24 +287,33 @@ class ScreenshotTest {
         ui.onNodeWithContentDescription("Datei löschen").performClick(); ui.onNodeWithText("Löschen").performClick()
         ui.waitUntil(5_000) { ui.onAllNodesWithTag("file").fetchSemanticsNodes().size == 1 }
         ui.onNodeWithContentDescription("Zurück").performClick()
-        ui.onNodeWithTag("tab-MORE").performClick()
+        ui.onNodeWithTag("tab-FILE").performClick(); shot("akte")
         ui.onNodeWithTag("list").performScrollToNode(hasTestTag("all-files")); ui.onNodeWithTag("all-files").performClick()
         ui.onAllNodesWithTag("file").assertCountEquals(1)
         // Das Bild selbst muss erscheinen, nicht nur der Platzhalter
         ui.waitUntil(10_000) { ui.onAllNodes(hasContentDescription("Foto ", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         shot("dateien")
         ui.onNodeWithContentDescription("Zurück").performClick()
-        ui.onNodeWithTag("tab-EXAMS").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
-        ui.onNodeWithTag("tab-CALENDAR").performClick(); ui.onNodeWithText("Zeitstrahl").performClick(); shot("zeitstrahl")
+        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
         ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen")
         val file = """{"sproutImport":1,"entries":[
             {"id":"p1","type":"period","fields":{"title":"Karenz","assignee":"Mama","date":"${today.minusDays(5)}","end":"${today.plusDays(200)}","note":"Notiz dazu"}},
             {"id":"p2","type":"period","fields":{"title":"Papamonat","assignee":"Papa","date":"${today.plusDays(30)}","end":"${today.plusDays(60)}"}},
             {"id":"q1","type":"question","fields":{"title":"Testfrage?","group":"Frauenärztin"}}]}"""
         context.repo.import(Import.rename(Import.parse(file), mapOf("Mama" to "Anna", "Papa" to "Ben")))
-        ui.onNodeWithTag("list-PERIODS").performScrollTo().performClick()
-        ui.onNodeWithText("Anna", substring = true).assertExists(); shot("karenz")
+        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-PATH").performClick(); shot("zeitstrahl")
+        ui.onNodeWithTag("month-${java.time.YearMonth.from(today.plusMonths(1))}").performClick(); shot("monat")
+        ui.onNodeWithTag("search").performClick(); ui.onNodeWithTag("query").performTextInput("untersuchung"); shot("suche")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("tab-FILE").performClick(); ui.onNodeWithTag("list").performScrollToNode(hasTestTag("open-LEAVE"))
+        ui.onNodeWithTag("open-LEAVE").performClick(); shot("karenz")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("tab-HOME").performClick()
         ui.onNodeWithTag("emergency").performClick(); shot("notfall")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        add(SETTINGS_ID, Types.SETTINGS, K.BIRTH to "${today.minusDays(40)}")
+        ui.waitUntil(5_000) { ui.onAllNodes(hasText("5 Wochen alt")).fetchSemanticsNodes().isNotEmpty() }
+        shot("baby")
     }
 }
 
@@ -294,6 +336,20 @@ class DeviceTest {
         ReminderScheduler.run(context, start.minusMinutes(50).ms())
         Thread.sleep(1000)
         assertTrue(active().isEmpty())
+    }
+
+    @Test fun widgetZeigtWocheUndTermin() {
+        val before = context.repo.store.value.records[SETTINGS_ID]
+        context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to "${LocalDate.now().plusDays(123)}", K.BIRTH to ""))
+        context.repo.edit("w", Types.APPOINTMENT, mapOf(K.TITLE to "Widgettermin", K.DATE to "${LocalDate.now()}"))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = SproutWidget.views(context).apply(context, android.widget.FrameLayout(context))
+            fun text(id: Int) = view.findViewById<android.widget.TextView>(id).text.toString()
+            assertEquals("Woche 23 · noch 123 Tage", text(R.id.widget_title))
+            assertTrue(text(R.id.widget_next).startsWith("Widgettermin"))
+        }
+        context.repo.edit("w", Types.APPOINTMENT, mapOf(K.DELETED to "1"))
+        before?.let { context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to it[K.EDD], K.BIRTH to it[K.BIRTH])) }
     }
 
     @Test fun zugangWirdVerschluesseltGespeichert() {

@@ -202,6 +202,7 @@ class Prefs(context: Context) {
         const val DEADLINES = "remindDeadlines"
         const val PARTNER = "notifyPartner"
         const val LIGHT = "lightTheme"
+        const val MINE = "onlyMine"
         const val QUIET_FROM = "quietFrom"
         const val QUIET_TO = "quietTo"
     }

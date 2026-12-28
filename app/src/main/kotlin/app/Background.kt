@@ -26,7 +26,7 @@ object Notify {
     private const val REMINDERS = "reminders"
     private const val PARTNER = "partner"
     private const val UPDATES = "updates"
-    const val EXTRA_TAB = "tab"
+    const val EXTRA_TARGET = "tab"
 
     fun createChannels(c: Context) {
         c.getSystemService(NotificationManager::class.java).createNotificationChannels(
@@ -48,13 +48,13 @@ object Notify {
     }
 
     fun update(c: Context, u: AppUpdate) =
-        show(c, UPDATES, "update", "Neue Version ${u.versionName}", "Antippen, um sie zu installieren.", "Neue App-Version", Tab.MORE)
+        show(c, UPDATES, "update", "Neue Version ${u.versionName}", "Antippen, um sie zu installieren.", "Neue App-Version", Screen.SETTINGS.name)
 
-    private fun show(c: Context, channel: String, tag: String, title: String, text: String, public: String, tab: Tab? = null) {
+    private fun show(c: Context, channel: String, tag: String, title: String, text: String, public: String, target: String? = null) {
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val intent = Intent(c, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_TAB, tab?.name)
+            .putExtra(EXTRA_TARGET, target)
         val open = PendingIntent.getActivity(c, tag.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun base(t: String) = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(t).setContentIntent(open).setAutoCancel(true)
@@ -75,6 +75,7 @@ object ReminderScheduler {
 
     @Synchronized
     fun run(c: Context, now: Long = System.currentTimeMillis()) {
+        SproutWidget.update(c)
         val repo = c.repo
         val all = Reminders.all(repo.store.value, repo.prefs.reminderPrefs).map { it to it.at.millis() }
         val last = repo.prefs.lastReminder

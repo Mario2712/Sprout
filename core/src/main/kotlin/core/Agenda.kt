@@ -90,6 +90,40 @@ object Agenda {
         return Home(week.sortedBy { it.done }, soon, next, together)
     }
 
+    /** Offenes nach Dringlichkeit, ohne den nächsten Termin: der steht schon groß darüber. */
+    fun focus(home: Home): List<Entry> =
+        (home.week + home.soon).filter { e -> !e.done && e.record != home.next?.record && home.together.none { it.record == e.record } }
+
+    fun isMine(r: Record, me: String): Boolean = r[K.ASSIGNEE].ifBlank { r[K.COMPANION] }.let { it == BOTH || it == me && me.isNotBlank() }
+
+    /** Nach der Geburt: die nächsten Untersuchungen und Impfungen des Kindes. */
+    fun child(items: Map<String, Record>, t: Timeline, today: LocalDate): List<Entry> =
+        if (t.birth == null) emptyList()
+        else path(items, t).filter { Catalog.exam(it.record.id)?.child == true && !it.done && (it.until ?: it.date) >= today }
+
+    /** Überschrift und nächster Termin für das Widget. */
+    fun summary(items: Map<String, Record>, t: Timeline, today: LocalDate): Pair<String, String> {
+        val h = home(items, t, today)
+        val event = h.next?.let { e -> (listOf(e) + h.together).joinToString(", ") { it.record[K.TITLE] } + "\n${e.date.de()} ${e.record[K.TIME]}".trimEnd() }
+        return headline(t, today).let { "${it.first} · ${it.second}" } to (event ?: "Kein Termin eingetragen")
+    }
+
+    fun headline(t: Timeline, today: LocalDate): Pair<String, String> {
+        val birth = t.birth
+        if (birth == null || today < birth) {
+            val left = t.daysToGo(today)
+            return "Woche ${t.week(today)}" to if (left >= 0) "noch $left Tage" else "${-left} Tage über dem Termin"
+        }
+        val days = java.time.temporal.ChronoUnit.DAYS.between(birth, today)
+        val months = java.time.temporal.ChronoUnit.MONTHS.between(birth, today)
+        return when {
+            days == 0L -> "Heute geboren" to "Willkommen!"
+            days < 14 -> (if (days == 1L) "1 Tag alt" else "$days Tage alt") to "1. bis 2. Lebenswoche"
+            days < 84 -> "${days / 7} Wochen alt" to "${days / 7 + 1}. Lebenswoche"
+            else -> "$months Monate alt" to "${months + 1}. Lebensmonat"
+        }
+    }
+
     /** Phasen, für die jetzt eingekauft werden soll, mit den offenen Besorgungen. */
     fun shopping(items: Map<String, Record>, t: Timeline, today: LocalDate): Map<Phase, List<Record>> = Phase.entries
         .filter { p -> !(p.from.startsWith("B") && t.birth == null) && t.due(p.from)!! <= today }

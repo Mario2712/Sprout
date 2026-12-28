@@ -18,25 +18,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import at.sprout.core.*
 
+/** Ordner; im kleinen Material-Symbolsatz nicht enthalten. */
+private val FolderIcon: ImageVector = ImageVector.Builder("Folder", 24.dp, 24.dp, 24f, 24f).addPath(
+    PathParser().parsePathString("M10,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8z").toNodes(),
+    fill = SolidColor(Color.Black),
+).build()
+
 enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Start", Icons.Default.Home),
-    EXAMS("Vorsorge", Icons.Default.Favorite),
-    CALENDAR("Kalender", Icons.Default.DateRange),
+    HOME("Heute", Icons.Default.Home),
+    PLAN("Plan", Icons.Default.DateRange),
     LISTS("Listen", Icons.Default.CheckCircle),
-    MORE("Mehr", Icons.Default.Menu),
+    FILE("Akte", FolderIcon),
 }
 
 class MainActivity : ComponentActivity() {
-    private val requestedTab = mutableStateOf<Tab?>(null)
+    private val requested = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) readTab(intent)
+        if (savedInstanceState == null) readTarget(intent)
         setContent {
             var light by remember { mutableStateOf(repo.prefs.flag(Prefs.LIGHT, false)) }
             LaunchedEffect(light) {
@@ -46,7 +55,7 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = if (light) lightColors else darkColors) {
                 Surface(Modifier.fillMaxSize()) {
-                    App(requestedTab, light) { light = it; repo.prefs.setFlag(Prefs.LIGHT, it) }
+                    App(requested, light) { light = it; repo.prefs.setFlag(Prefs.LIGHT, it) }
                 }
             }
         }
@@ -54,11 +63,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        readTab(intent)
+        readTarget(intent)
     }
 
-    private fun readTab(i: Intent?) {
-        i?.getStringExtra(Notify.EXTRA_TAB)?.let { name -> requestedTab.value = Tab.entries.find { it.name == name } }
+    private fun readTarget(i: Intent?) {
+        i?.getStringExtra(Notify.EXTRA_TARGET)?.let { requested.value = it }
     }
 
     override fun onStart() {
@@ -91,12 +100,14 @@ private val darkColors = darkColorScheme(
     surfaceVariant = Color(0xFF2A332D), onSurfaceVariant = Color(0xFFBCC8BF),
     surfaceContainerLow = Color(0xFF161E19), surfaceContainer = Color(0xFF1A231D),
     surfaceContainerHigh = Color(0xFF222C25), surfaceContainerHighest = Color(0xFF2A352E),
+    tertiary = Color(0xFFF0B48A), onTertiary = Color(0xFF3A1E08),
     outline = Color(0xFF87938A), outlineVariant = Color(0xFF38443B),
 )
 private val lightColors = lightColorScheme(
     primary = lightAccent, onPrimary = Color.White,
     primaryContainer = Color(0xFFCDEFD8), onPrimaryContainer = Color(0xFF0B2A19),
     secondary = Color(0xFF4A6353), secondaryContainer = Color(0xFFD3E8DA), onSecondaryContainer = Color(0xFF0B1F13),
+    tertiary = Color(0xFFA5480A), onTertiary = Color.White,
     background = Color(0xFFF7FBF7), surface = Color(0xFFF7FBF7),
     surfaceContainerLow = Color(0xFFF0F5F1), surfaceContainer = Color(0xFFEAF1EC),
     surfaceContainerHigh = Color(0xFFE4ECE6), surfaceContainerHighest = Color(0xFFDEE7E0),
@@ -107,7 +118,7 @@ data class Editing(val id: String, val type: String, val preset: Map<String, Str
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boolean) -> Unit) {
+private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boolean) -> Unit) {
     val repo = LocalContext.current.repo
     val store by repo.store.collectAsState()
     val syncError by repo.syncError.collectAsState()
@@ -126,11 +137,15 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     // Merkt sich je Bereich Ansicht und Position, auch während ein Eintrag bearbeitet wird.
     val views = rememberSaveableStateHolder()
-    var emergency by rememberSaveable { mutableStateOf(false) }
-    var showFiles by rememberSaveable { mutableStateOf(false) }
+    var screen by rememberSaveable { mutableStateOf<Screen?>(null) }
     var editing by rememberSaveable { mutableStateOf<Editing?>(null) }
-    LaunchedEffect(requestedTab.value) {
-        requestedTab.value?.let { tab = it; editing = null; emergency = false; showFiles = false; requestedTab.value = null }
+    LaunchedEffect(requested.value) {
+        requested.value?.let { name ->
+            editing = null
+            screen = Screen.entries.find { it.name == name }
+            Tab.entries.find { it.name == name }?.let { tab = it }
+            requested.value = null
+        }
     }
 
     editing?.let { e ->
@@ -139,20 +154,43 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     }
     val open: (Record) -> Unit = { editing = Editing(it.id, it.type) }
     val add: (Editing) -> Unit = { editing = it }
-    if (emergency) {
-        EmergencyScreen(items, add) { emergency = false }
-        return
-    }
-    if (showFiles) {
-        FilesScreen(items) { showFiles = false }
-        return
-    }
     val visible = remember(items) { items.values.filter { !it.deleted } }
+    screen?.let { s ->
+        val close = { screen = null }
+        views.SaveableStateProvider("screen-${s.name}") {
+            when (s) {
+                Screen.SEARCH -> Overlay("Suche", close) { SearchScreen(items, open) }
+                Screen.SETTINGS -> Overlay("Einstellungen", close) { SettingsScreen(items, timeline, open, light, setLight) }
+                Screen.EMERGENCY -> EmergencyScreen(items, add, open, close)
+                Screen.FILES -> FilesScreen(items, close)
+                Screen.CARE -> Overlay("Untersuchungen und Impfungen", close) { ExamsScreen(visible, timeline, open) }
+                Screen.LEAVE -> Overlay("Karenz und Geld", close) { LeaveScreen(items, timeline, open, add) }
+                Screen.NOTES -> Overlay("Notizen", close) { SimpleList(items, Types.NOTE, "Noch keine Notizen.", open, add) }
+                Screen.NAMES -> Overlay("Namensliste", close) { SimpleList(items, Types.NAME, "Noch keine Namen gesammelt.", open, add) }
+            }
+        }
+        return
+    }
 
+    val today = java.time.LocalDate.now()
+    val (headline, sub) = Agenda.headline(timeline, today)
     Scaffold(
-        topBar = { TopAppBar(title = { Text(if (tab == Tab.HOME) appName() else tab.label) }, actions = {
-            IconButton({ emergency = true }, Modifier.testTag("emergency")) { Icon(Icons.Default.Call, "Notfallnummern") }
-        }) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    if (tab != Tab.HOME) Text(tab.label)
+                    else Column {
+                        Text(headline, Modifier.testTag("headline"), fontWeight = FontWeight.Bold)
+                        Text(if (timeline.birth == null) "${timeline.weekPlusDay(today)} · $sub" else sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                actions = {
+                    IconButton({ screen = Screen.SEARCH }, Modifier.testTag("search")) { Icon(Icons.Default.Search, "Suchen") }
+                    if (tab == Tab.HOME) IconButton({ screen = Screen.EMERGENCY }, Modifier.testTag("emergency")) { Icon(Icons.Default.Call, "Notfallnummern") }
+                    if (tab == Tab.HOME || tab == Tab.FILE) IconButton({ screen = Screen.SETTINGS }, Modifier.testTag("settings")) { Icon(Icons.Default.Settings, "Einstellungen") }
+                },
+            )
+        },
         bottomBar = {
             NavigationBar {
                 Tab.entries.forEach { t ->
@@ -168,10 +206,9 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
             (syncError.ifEmpty { fileError }).let { if (it.isNotEmpty()) Banner(it) }
             views.SaveableStateProvider(tab.name) { when (tab) {
                 Tab.HOME -> HomeScreen(items, timeline, open, add) { tab = it }
-                Tab.EXAMS -> ExamsScreen(visible, timeline, open)
-                Tab.CALENDAR -> CalendarScreen(visible, timeline, open, add)
+                Tab.PLAN -> PlanScreen(visible, timeline, open, add)
                 Tab.LISTS -> ListsScreen(visible, timeline, open, add)
-                Tab.MORE -> MoreScreen(items, timeline, open, add, light, setLight) { showFiles = true }
+                Tab.FILE -> AkteScreen(items, open) { screen = it }
             } }
         }
     }

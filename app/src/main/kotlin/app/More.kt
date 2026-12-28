@@ -51,24 +51,12 @@ fun Onboarding() {
 }
 
 @Composable
-fun MoreScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit, light: Boolean, setLight: (Boolean) -> Unit, files: () -> Unit) {
+fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, light: Boolean, setLight: (Boolean) -> Unit) {
     val context = LocalContext.current
     val repo = context.repo
     val prefs = repo.prefs
-    val visible = items.values.filter { !it.deleted }
     val trash = items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && System.currentTimeMillis() - (it.fields[K.DELETED]?.t ?: 0) < Merge.TRASH_MILLIS }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        section("Kontakte", visible.filter { it.type == Types.CONTACT }, { it[K.GROUP] }, open) { add(Editing(newId(), Types.CONTACT)) }
-        section("Notizen", visible.filter { it.type == Types.NOTE }, { it[K.NOTE].take(80) }, open) { add(Editing(newId(), Types.NOTE)) }
-        item { Header("Fotos und PDFs") }
-        item {
-            Column {
-                OutlinedButton(files, Modifier.fillMaxWidth().testTag("all-files")) { Text("Alle ansehen (${Files.all(items).size})") }
-                Text("${megabytes(Files.used(items))} von 1 GB belegt", style = MaterialTheme.typography.bodyMedium)
-                if (Files.nearlyFull(items)) Text("Der Speicher ist fast voll. Lösche nicht mehr benötigte Dateien; ihr Platz wird nach 30 Tagen frei.",
-                    color = MaterialTheme.colorScheme.error)
-            }
-        }
         item { Header("Einträge importieren") }
         item { ImportSection() }
         item { Header("Geburtstermin") }
@@ -103,23 +91,6 @@ fun MoreScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
             }
         }
         item { Text("Du bist „${prefs.myName}“.", style = MaterialTheme.typography.bodySmall) }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.section(title: String, rows: List<Record>, sub: (Record) -> String, open: (Record) -> Unit, add: () -> Unit) {
-    item(title) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { Header(title) }
-            TextButton(add, Modifier.testTag("add-$title")) { Text("Hinzufügen") }
-        }
-    }
-    items(rows.sortedBy { it[K.TITLE] }, { it.id }) { r ->
-        Card({ open(r) }, Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(r[K.TITLE])
-                if (sub(r).isNotBlank()) Text(sub(r), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
     }
 }
 

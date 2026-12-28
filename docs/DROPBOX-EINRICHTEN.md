@@ -24,7 +24,7 @@ können bei Dropbox leicht abweichen.
 
 1. Den gemeinsamen Ordner in Dropbox anlegen, z. B. `Familie/Baby`, und mit **„Kann bearbeiten“** für das
    zweite Konto freigeben. Dort die Einladung annehmen und den Ordner zur Dropbox hinzufügen.
-2. **Erstes Handy:** Geburtstermin eingeben, dann unter „Mehr“ den Ordner eintragen, z. B. `Familie/Baby`,
+2. **Erstes Handy:** Geburtstermin eingeben, dann in den Einstellungen (Zahnrad) den Ordner eintragen, z. B. `Familie/Baby`,
    und bei Dropbox anmelden.
 3. **Zweites Handy:** In der Einrichtung den Namen eingeben und unter „Mit vorhandenen Daten verbinden“
    den Ordner eintragen, wie er im **eigenen** Konto heißt, meist nur `Baby`. Dann mit dem eigenen

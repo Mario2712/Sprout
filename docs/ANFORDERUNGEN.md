@@ -97,12 +97,17 @@ Status: **Entwurf, wartet auf Freigabe**
 ## 7. Design
 
 - Dunkles Design mit Grüntönen als Standard, helles wählbar.
-- Startseite: Fortschrittsring mit SSW und Tagen bis zum ET, nächster Termin, darunter „Diese Woche“ und „Bald“
-  zum Abhaken mit Zuständigkeit (eine Person oder beide).
-- Kalender: Monat oder senkrechter Zeitstrahl mit „Heute“, filterbar.
+- Vier Bereiche: **Heute** (Woche, nächster Termin, wichtigste Aufgaben, neue Dateien), **Plan** (Zeitstrahl, Monat,
+  Vorsorge), **Listen** (Besorgungen, Aufgaben, Fragen), **Akte** (Dateien, Nachweise, Karenz und Geld, Kontakte,
+  Notizen, Namen). Einstellungen hinter dem Zahnrad, Suche in jedem Bereich.
+- Zeitstrahl als Balkenplan: sechs Monate, Antippen vergrößert einen Monat; Linien bei „Heute“ und beim Geburtstermin.
+- Filter „Nur meine“ für Heute und Listen; Formulare zeigen zuerst nur das Wichtigste.
+- Nach der Geburt zeigt „Heute“ das Alter und die nächsten Untersuchungen und Impfungen des Kindes.
+- Prüfung von Schutzfrist, Papamonat, Karenz und Kinderbetreuungsgeld, siehe [KARENZ.md](KARENZ.md).
+- Widget mit Woche und nächstem Termin.
 - Besorgungen nach Zeitpunkt: vor der Geburt, erste Wochen, ab etwa 6 Monaten, ab etwa 9–12 Monaten.
 - Impfungen mit Zeitfenster und Mindestabstand zur Vordosis, siehe [IMPFUNGEN.md](IMPFUNGEN.md).
-- Notfallnummern ohne Internet, oben rechts auf jeder Seite.
+- Notfallnummern ohne Internet, oben rechts auf „Heute“.
 
 ## 8. Tests in GitHub Actions
 

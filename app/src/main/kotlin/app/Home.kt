@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,8 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,7 +39,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-const val BOTH = "Beide"
 private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.GERMAN)
 private val personColors = listOf(Color(0xFF8FD6A8), Color(0xFFF0B48A), Color(0xFF9CC4F0), Color(0xFFE3B5E0))
 
@@ -75,7 +74,7 @@ private fun People(who: String, all: List<String>) {
         Arrangement.spacedBy(4.dp),
     ) {
         names.forEach { n ->
-            val color = personColors[all.indexOf(n).let { if (it < 0) personColors.lastIndex else it % personColors.size }]
+            val color = personColor(n, all)
             Box(Modifier.size(28.dp).clip(CircleShape).background(color), Alignment.Center) {
                 Text(n.take(1).uppercase(), color = Color(0xFF0F1512), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
@@ -83,66 +82,54 @@ private fun People(who: String, all: List<String>) {
     }
 }
 
+fun personColor(who: String, all: List<String>): Color =
+    personColors[all.indexOf(who).let { if (it < 0) personColors.lastIndex else it % personColors.size }]
+
+/** Schmale Leiste: 40 Wochen, nach der Geburt 12 Monate. */
 @Composable
-private fun Ring(progress: Float, big: String, small: String) {
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val bar = MaterialTheme.colorScheme.primary
-    Box(Modifier.size(132.dp), Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().padding(6.dp)) {
-            val stroke = Stroke(12.dp.toPx(), cap = StrokeCap.Round)
-            val inset = stroke.width / 2
-            val box = Size(size.width - stroke.width, size.height - stroke.width)
-            drawArc(track, 0f, 360f, false, Offset(inset, inset), box, style = stroke)
-            if (progress > 0f) drawArc(bar, -90f, 360f * progress.coerceAtMost(1f), false, Offset(inset, inset), box, style = stroke)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(big, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(small, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Progress(t: Timeline, today: LocalDate) {
+    val birth = t.birth?.takeIf { it <= today }
+    val (count, now) = if (birth == null) 40 to t.week(today) - 1 else 12 to ChronoUnit.MONTHS.between(birth, today).toInt()
+    val done = MaterialTheme.colorScheme.primary
+    val open = MaterialTheme.colorScheme.surfaceVariant
+    val current = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics { contentDescription = "${now + 1} von $count" }) {
+        val gap = 2.dp.toPx()
+        val w = (size.width - gap * (count - 1)) / count
+        repeat(count) { i ->
+            drawRoundRect(if (i < now) done else if (i == now) current else open, Offset(i * (w + gap), 0f), Size(w, size.height), CornerRadius(size.height / 2))
         }
     }
 }
 
 @Composable
-private fun Status(t: Timeline, today: LocalDate) = Row(
-    Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
-) {
-    val birth = t.birth
-    if (birth == null) {
-        val left = t.daysToGo(today)
-        Ring(t.gestationDays(today) / 280f, t.weekPlusDay(today), "Woche + Tag")
-        Column(Modifier.weight(1f)) {
-            Text("${t.week(today)}. SSW", Modifier.testTag("ssw"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(if (left >= 0) "Noch $left Tage" else "${-left} Tage über dem Termin", style = MaterialTheme.typography.bodyLarge)
-            Text("Termin ${t.edd.de()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    } else {
-        val days = ChronoUnit.DAYS.between(birth, today)
-        val months = ChronoUnit.MONTHS.between(birth, today)
-        val weeks = days < 84
-        Ring(days / 365f, if (weeks) "${days / 7}" else "$months", if (weeks) "Wochen alt" else "Monate alt")
-        Column(Modifier.weight(1f)) {
-            Text(if (weeks) "${days / 7 + 1}. Lebenswoche" else "${months + 1}. Lebensmonat",
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Geboren am ${birth.de()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+private fun Pill(text: String) = Text(
+    text, Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f)).padding(12.dp, 6.dp),
+    style = MaterialTheme.typography.labelLarge,
+)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NextEvent(e: Entry, together: List<Entry>, questions: Int, onClick: () -> Unit) = Card(
-    onClick, Modifier.fillMaxWidth().testTag("next"), shape = RoundedCornerShape(20.dp),
+    onClick, Modifier.fillMaxWidth().testTag("next"), shape = RoundedCornerShape(24.dp),
     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer),
 ) {
-    Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${e.date.dayOfMonth}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(e.date.format(shortMonth), style = MaterialTheme.typography.labelLarge)
+    val all = listOf(e) + together
+    Column(Modifier.padding(16.dp, 18.dp), Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.widthIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${e.date.dayOfMonth}", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                Text(e.date.format(shortMonth), style = MaterialTheme.typography.labelLarge)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(all.joinToString(", ") { it.record[K.TITLE] }, style = MaterialTheme.typography.titleMedium)
+                Text(eventText(e.record), style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        Column(Modifier.weight(1f)) {
-            Text("Nächster Termin", style = MaterialTheme.typography.labelMedium)
-            Text((listOf(e) + together).joinToString(", ") { it.record[K.TITLE] }, style = MaterialTheme.typography.titleMedium)
-            Text(eventText(e.record), style = MaterialTheme.typography.bodyMedium)
-            if (questions > 0) Text(if (questions == 1) "1 offene Frage" else "$questions offene Fragen", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+        val money = all.any { Catalog.exam(it.record.id)?.kbg == true }
+        if (questions > 0 || money) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (questions > 0) Pill(if (questions == 1) "1 offene Frage" else "$questions offene Fragen")
+            if (money) Pill("€ Zählt fürs Betreuungsgeld")
         }
     }
 }
@@ -151,11 +138,8 @@ private fun NextEvent(e: Entry, together: List<Entry>, questions: Int, onClick: 
 private fun EntryRow(e: Entry, today: LocalDate, people: List<String>, open: (Record) -> Unit) {
     val repo = LocalContext.current.repo
     val r = e.record
-    Card(
-        { open(r) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Row(Modifier.padding(end = 12.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column {
+        Row(Modifier.fillMaxWidth().clickable { open(r) }.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(e.done, { repo.edit(r.id, r.type, Agenda.toggle(r, it, today)) }, Modifier.testTag("todo-${r.id}"))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(r[K.TITLE].ifBlank { "Ohne Titel" }, style = MaterialTheme.typography.bodyLarge,
@@ -166,65 +150,76 @@ private fun EntryRow(e: Entry, today: LocalDate, people: List<String>, open: (Re
             }
             People(r[K.ASSIGNEE].ifBlank { r[K.COMPANION] }, people)
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
     }
 }
 
-private fun LazyListScope.entries(title: String, rows: List<Entry>, today: LocalDate, people: List<String>, open: (Record) -> Unit) {
-    item(title) { Header(title) }
-    items(rows, { it.record.id }) { EntryRow(it, today, people, open) }
+/** Filter „Meine“, gilt gemeinsam für Heute und Listen und bleibt am Handy gespeichert. */
+@Composable
+fun MineChip(mine: Boolean, set: (Boolean) -> Unit) {
+    val prefs = LocalContext.current.repo.prefs
+    FilterChip(mine, { prefs.setFlag(Prefs.MINE, !mine); set(!mine) }, { Text("Nur meine") }, Modifier.testTag("mine"))
+}
+
+@Composable
+fun rememberMine(): MutableState<Boolean> {
+    val prefs = LocalContext.current.repo.prefs
+    return remember { mutableStateOf(prefs.flag(Prefs.MINE, false)) }
 }
 
 @Composable
 fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit, go: (Tab) -> Unit) {
     val today = LocalDate.now()
+    val me = LocalContext.current.repo.prefs.myName
+    var mine by rememberMine()
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val home = remember(items, today) { Agenda.home(items, t, today) { doneOn(it, today) } }
-    val shopping = remember(items, today) { Agenda.shopping(items, t, today) }
+    val focus = remember(home, mine) { Agenda.focus(home).filter { !mine || Agenda.isMine(it.record, me) } }
+    val done = remember(home, mine) { home.week.filter { it.done && (!mine || Agenda.isMine(it.record, me)) } }
+    val child = remember(items, today) { Agenda.child(items, t, today).filter { it.record != home.next?.record }.take(4) }
+    val shopping = remember(items, today) { Agenda.shopping(items, t, today).values.sumOf { it.size } }
     val names = remember(items) { people(items.values) }
     val questions = remember(items) { Agenda.questions(items.values).size }
-    var showAll by remember { mutableStateOf(false) }
-    val soon = if (showAll) home.soon else home.soon.take(6)
+    val rows = if (showAll) focus else focus.take(4)
+    // Nach der Geburt stehen die Termine des Kindes in einem eigenen Abschnitt.
+    val childIds = child.map { it.record.id }.toSet()
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize().testTag("list"),
-            contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp),
         ) {
-            item { Status(t, today) }
-            home.next?.let { e -> item { NextEvent(e, home.together, questions) { open(e.record) } } }
-            entries("Diese Woche", home.week, today, names, open)
-            if (home.week.isEmpty()) item { Text("Nichts zu tun. Genießt die Woche!", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (soon.isNotEmpty()) entries("Bald", soon, today, names, open)
-            if (soon.size < home.soon.size) item {
-                TextButton({ showAll = true }) { Text("${home.soon.size - soon.size} weitere anzeigen") }
+            item { Progress(t, today); Spacer(Modifier.height(16.dp)) }
+            home.next?.let { e -> item("next") { NextEvent(e, home.together, questions) { open(e.record) } } }
+            if (child.isNotEmpty()) {
+                item("child") { Header("Fürs Baby") }
+                items(child, { "child-" + it.record.id }) { EntryRow(it, today, names, open) }
             }
-            if (shopping.isNotEmpty()) item("shopping") { Header("Besorgungen") }
-            shopping.forEach { (phase, rows) ->
-                item("phase-${phase.key}") {
-                    Card({ go(Tab.LISTS) }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
-                        Column(Modifier.padding(16.dp, 12.dp)) {
-                            Text("${phase.label}: ${rows.size} offen", style = MaterialTheme.typography.bodyLarge)
-                            Text(rows.take(3).joinToString { it[K.TITLE] } + if (rows.size > 3) " …" else "",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+            item("todo") {
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Als Nächstes zu tun", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    MineChip(mine) { mine = it }
                 }
             }
-            item("money") {
-                val kbg = Catalog.exams.filter { it.kbg }
-                val done = kbg.count { d -> items[d.id]?.let(Agenda::isDone) == true }
-                Column(Modifier.fillMaxWidth().clickable { go(Tab.EXAMS) }.padding(vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-                    Text("Fürs Kinderbetreuungsgeld: $done von ${kbg.size}")
-                    LinearProgressIndicator({ done / kbg.size.toFloat() }, Modifier.fillMaxWidth())
-                }
+            if (focus.isEmpty()) item("empty") {
+                Text(if (mine) "Für dich steht gerade nichts an." else "Nichts zu tun. Genießt die Woche!", Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            items(rows.filter { it.record.id !in childIds }, { it.record.id }) { EntryRow(it, today, names, open) }
+            if (focus.size > 4) item("all") {
+                TextButton({ showAll = !showAll }, Modifier.testTag("show-all")) { Text(if (showAll) "Weniger anzeigen" else "Alle ${focus.size} ansehen") }
+            }
+            if (done.isNotEmpty()) {
+                item("done") { Header("Heute erledigt") }
+                items(done, { it.record.id }) { EntryRow(it, today, names, open) }
+            }
+            if (shopping > 0) item("shopping") {
+                TextButton({ go(Tab.LISTS) }) { Text("$shopping Besorgungen jetzt offen") }
+            }
+            item("latest") { LatestFile(items, me, open) }
         }
         Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
             var menu by remember { mutableStateOf(false) }
-            ExtendedFloatingActionButton({ menu = true }, Modifier.testTag("new")) {
-                Icon(Icons.Default.Add, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Neuer Eintrag")
-            }
+            FloatingActionButton({ menu = true }, Modifier.testTag("new")) { Icon(Icons.Default.Add, "Neuer Eintrag") }
             DropdownMenu(menu, { menu = false }) {
                 listOf("Termin" to Types.APPOINTMENT, "Aufgabe" to Types.TASK, "Besorgung" to Types.SHOPPING, "Frage" to Types.QUESTION, "Notiz" to Types.NOTE).forEach { (label, type) ->
                     DropdownMenuItem({ Text(label) }, { menu = false; add(Editing(newId(), type)) }, Modifier.testTag("new-$type"))
@@ -247,12 +242,12 @@ private val emergencyNumbers = listOf(
 /** Funktioniert ohne Internet: feste Nummern und die am Handy gespeicherten Kontakte. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EmergencyScreen(items: Map<String, Record>, add: (Editing) -> Unit, close: () -> Unit) {
+fun EmergencyScreen(items: Map<String, Record>, add: (Editing) -> Unit, open: (Record) -> Unit, close: () -> Unit) {
     BackHandler { close() }
-    val contacts = items.values.filter { it.type == Types.CONTACT && !it.deleted && it[K.PHONE].isNotBlank() }.sortedBy { it[K.TITLE] }
+    val contacts = items.values.filter { it.type == Types.CONTACT && !it.deleted }.sortedBy { it[K.TITLE] }
     val missing = listOf("Geburtsklinik", "Hebamme", "Kinderarzt/-ärztin").filter { role -> contacts.none { it[K.GROUP] == role } }
     Scaffold(topBar = {
-        TopAppBar({ Text("Notfallnummern") }, navigationIcon = { IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } })
+        TopAppBar({ Text("Kontakte und Notfall") }, navigationIcon = { IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } })
     }) { pad ->
         LazyColumn(
             Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize().testTag("list"),
@@ -260,23 +255,24 @@ fun EmergencyScreen(items: Map<String, Record>, add: (Editing) -> Unit, close: (
         ) {
             items(emergencyNumbers, { it.second }) { (name, number, hint) -> CallCard(name, number, hint, name == "Rettung") }
             item { Header("Eure Kontakte") }
-            items(contacts, { it.id }) { CallCard(it[K.TITLE], it[K.PHONE], it[K.GROUP], false) }
+            items(contacts, { it.id }) { c -> CallCard(c[K.TITLE], c[K.PHONE], c[K.GROUP], false) { open(c) } }
             items(missing, { "add-$it" }) { role ->
                 OutlinedButton({ add(Editing(newId(), Types.CONTACT, mapOf(K.TITLE to role, K.GROUP to role))) }, Modifier.fillMaxWidth()) {
                     Text("$role eintragen")
                 }
             }
+            item("add") { TextButton({ add(Editing(newId(), Types.CONTACT)) }, Modifier.testTag("add")) { Text("Anderen Kontakt hinzufügen") } }
         }
     }
 }
 
 @Composable
-private fun CallCard(name: String, number: String, hint: String, urgent: Boolean) {
+private fun CallCard(name: String, number: String, hint: String, urgent: Boolean, edit: (() -> Unit)? = null) {
     val context = LocalContext.current
     val colors = if (urgent) CardDefaults.cardColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
     else CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)
     // Öffnet nur die Telefon-App mit der Nummer; angerufen wird erst mit dem grünen Knopf dort.
-    Card({ context.tryStart(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number.filter { it.isDigit() || it == '+' }, null))) },
+    Card({ if (number.isBlank()) edit?.invoke() else context.tryStart(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number.filter { it.isDigit() || it == '+' }, null))) },
         Modifier.fillMaxWidth(), colors = colors) {
         Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             Icon(Icons.Default.Call, null)
@@ -284,7 +280,8 @@ private fun CallCard(name: String, number: String, hint: String, urgent: Boolean
                 Text(name, style = MaterialTheme.typography.titleMedium)
                 if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodyMedium)
             }
-            Text(number, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(number.ifBlank { "Nummer fehlt" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (edit != null) IconButton(edit) { Icon(Icons.Default.Edit, "$name bearbeiten") }
         }
     }
 }

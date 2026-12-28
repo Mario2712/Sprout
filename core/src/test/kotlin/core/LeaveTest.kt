@@ -1,0 +1,107 @@
+package at.sprout.core
+
+import java.time.LocalDate
+import kotlin.test.*
+
+class LeaveTest {
+    // Erfundener Plan: Geburt am 1.3.2031 erwartet
+    private val base = Store().s(K.EDD to "2031-03-01", Leave.INCOME_BASED to "1")
+    private fun Store.s(vararg c: Pair<String, String>) = Merge.edit(this, SETTINGS_ID, Types.SETTINGS, c.toMap(), 1, "A")
+    private fun Store.p(id: String, title: String, who: String, from: String, to: String) =
+        Merge.edit(this, id, Types.PERIOD, mapOf(K.TITLE to title, K.ASSIGNEE to who, K.DATE to from, K.END to to), 2, "A")
+    private fun Store.items() = Catalog.effective(this)
+    private fun Store.t() = Timeline.of(items()[SETTINGS_ID])!!
+    private fun Store.check() = Leave.check(items(), t())
+    private val plan = base.p("m", "Mutterschutz", "Anna", "2031-01-04", "2031-04-26").p("p", "Papamonat", "Ben", "2031-03-02", "2031-04-01")
+        .p("k1", "Karenz", "Anna", "2031-04-27", "2032-02-29").p("k2", "Karenz", "Ben", "2032-01-31", "2032-03-30")
+
+    @Test fun `stimmiger Plan ohne Warnung`() {
+        val s = plan.p("k2", "Karenz", "Ben", "2032-01-31", "2032-03-31")
+        assertEquals(emptyList(), s.check().warnings)
+        // Tag 365 ist der 28.2.2032; 29 gemeinsame Tage; 426 - 29 = Tag 397 = 31.3.2032
+        assertTrue("Anna: Kinderbetreuungsgeld bis 28.2.2032." in s.check().info, "${s.check().info}")
+        assertTrue("Ben: Kinderbetreuungsgeld von 31.1.2032 bis 31.3.2032, 61 Tage." in s.check().info, "${s.check().info}")
+        assertTrue(s.check().info.any { "31.10.2031" in it && "30.9.2031" in it })
+    }
+
+    @Test fun `gemeinsame Tage verkuerzen gleich viel wie sie frueher beginnen`() {
+        for (shift in 0L..29L) {
+            val b = LocalDate.of(2031, 3, 1).minusDays(shift)
+            val s = plan.p("k2", "Karenz", "Ben", "2032-01-31", "2032-05-31").s(K.BIRTH to "$b")
+            assertTrue(s.check().info.any { "61 Tage" in it }, "$b ${s.check().info}")
+        }
+    }
+
+    @Test fun `Verstoesse werden gemeldet`() {
+        fun has(s: Store, text: String) = assertTrue(s.check().warnings.any { text in it }, "$text: ${s.check().warnings}")
+        has(plan.p("k2", "Karenz", "Ben", "2032-02-15", "2032-03-30"), "mindestens zwei Monate")
+        has(plan.p("k2", "Karenz", "Ben", "2032-01-31", "2032-03-29"), "Nur 59 Tage")
+        has(plan.p("k2", "Karenz", "Ben", "2031-12-01", "2032-03-31"), "höchstens einen Monat")
+        has(plan.p("k2", "Karenz", "Ben", "2031-12-01", "2032-03-31"), "höchstens 31")
+        has(plan.p("k2", "Karenz", "Ben", "2032-04-01", "2032-06-30"), "bezieht niemand")
+        has(plan.p("k2", "Karenz", "Ben", "2032-01-31", "2033-02-15"), "23. Lebensmonats")
+        has(plan.p("p", "Papamonat", "Ben", "2031-03-01", "2031-03-31"), "Tag nach der Geburt")
+        has(plan.p("p", "Papamonat", "Ben", "2031-03-20", "2031-05-10"), "28 bis 31")
+        has(plan.p("p", "Papamonat", "Ben", "2031-04-10", "2031-05-10"), "Schutzfrist")
+    }
+
+    @Test fun `ohne Schalter kein Kinderbetreuungsgeld, ohne Karenz keine Meldung`() {
+        assertTrue(plan.s(Leave.INCOME_BASED to "").let { Merge.edit(it, SETTINGS_ID, Types.SETTINGS, mapOf(Leave.INCOME_BASED to ""), 9, "A") }.check().info.none { "Kinderbetreuungsgeld" in it })
+        assertTrue(base.check().let { it.info + it.warnings }.isEmpty())
+    }
+
+    @Test fun `Schutzfrist nach der Geburt`() {
+        fun end(birth: String, twelve: Boolean = false) = "${Leave.protectionEnd(Timeline(LocalDate.of(2031, 3, 1), LocalDate.parse(birth)), twelve)}"
+        assertEquals("2031-04-26", end("2031-03-01"))
+        assertEquals("2031-05-01", end("2031-03-06")) // später: volle 8 Wochen
+        assertEquals("2031-04-26", end("2031-02-19")) // 10 Tage früher: 10 Tage länger
+        assertEquals("2031-05-24", end("2031-03-01", true))
+        assertEquals("2031-04-23", end("2031-01-01")) // höchstens 16 Wochen
+    }
+
+    @Test fun `Anpassung erst nach der Geburt und danach stabil`() {
+        assertTrue(Leave.adjust(plan.items(), plan.t()).isEmpty())
+        val s = plan.s(K.BIRTH to "2031-03-06")
+        val c = Leave.adjust(s.items(), s.t())
+        assertEquals(listOf("m 2031-01-04 2031-05-01", "p 2031-03-07 2031-04-06", "k1 2031-05-02 2032-02-29"), c.map { "${it.record.id} ${it.start} ${it.end}" })
+        val done = c.fold(s) { a, x -> Merge.edit(a, x.record.id, Types.PERIOD, mapOf(K.DATE to "${x.start}", K.END to "${x.end}"), 5, "A") }
+        assertTrue(Leave.adjust(done.items(), done.t()).isEmpty())
+    }
+
+    @Test fun `Suche findet Woerter in allen Feldern`() {
+        val s = plan.let { Merge.edit(it, "n", Types.NOTE, mapOf(K.TITLE to "Größe", K.NOTE to "Kinderwagen für Oma"), 3, "A") }
+            .let { Merge.edit(it, "x", Types.NOTE, mapOf(K.TITLE to "Größe alt", K.DELETED to "1"), 3, "A") }
+        fun find(q: String) = Search.find(s.items(), q).map { it.id }
+        assertEquals("n", find("grosse").first()); assertFalse("x" in find("grosse"))
+        assertEquals(listOf("n"), find("OMA größe"))
+        assertEquals("shop:4-0", find("kinderwagen").first())
+        assertTrue("n" in find("kinderwagen"))
+        assertTrue(find("  ").isEmpty()); assertTrue(find("gibtesnicht").isEmpty()); assertTrue(find("2031-03").isEmpty().not())
+    }
+
+    @Test fun `Balkenplan zeigt, was den Zeitraum beruehrt`() {
+        val start = LocalDate.of(2031, 3, 1)
+        val bars = Gantt.bars(plan.items(), plan.t(), start, start.plusMonths(1))
+        assertEquals(listOf("m", "p"), bars[Gantt.Lane.LEAVE]!!.map { it.entry.record.id })
+        assertTrue(bars.values.flatten().all { it.to >= start && it.from < start.plusMonths(1) })
+        assertTrue(bars[Gantt.Lane.VACCINES].orEmpty().all { it.entry.record.id.startsWith("vac:") })
+    }
+
+    @Test fun `Fokus, Zustaendigkeit, Kind und Ueberschrift`() {
+        val today = LocalDate.of(2031, 1, 10)
+        val s = Merge.edit(plan, "a", Types.APPOINTMENT, mapOf(K.TITLE to "Termin", K.DATE to "2031-01-12", K.TIME to "10:00"), 3, "A")
+        val h = Agenda.home(s.items(), s.t(), today)
+        assertTrue(Agenda.focus(h).none { it.record.id == "a" }); assertTrue(Agenda.focus(h).isNotEmpty())
+        fun r(who: String) = Record("x", Types.TASK, mapOf(K.ASSIGNEE to Field(who, 1)))
+        assertEquals(listOf(true, true, false, false), listOf("Anna", BOTH, "Ben", "").map { Agenda.isMine(r(it), "Anna") })
+        assertFalse(Agenda.isMine(r(""), ""))
+        assertTrue(Agenda.child(s.items(), s.t(), today).isEmpty())
+        val born = s.s(K.BIRTH to "2031-03-02")
+        assertEquals("exam:ku1", Agenda.child(born.items(), born.t(), LocalDate.of(2031, 3, 3)).first { it.record.id.startsWith("exam:ku") }.record.id)
+        assertEquals("Woche 33" to "noch 50 Tage", Agenda.headline(s.t(), today))
+        assertEquals("1 Tag alt", Agenda.headline(born.t(), LocalDate.of(2031, 3, 3)).first)
+        assertEquals("5 Wochen alt" to "6. Lebenswoche", Agenda.headline(born.t(), LocalDate.of(2031, 4, 8)))
+        assertEquals("3 Monate alt" to "4. Lebensmonat", Agenda.headline(born.t(), LocalDate.of(2031, 6, 5)))
+        assertEquals("Termin\n12.1.2031 10:00", Agenda.summary(s.items(), s.t(), today).second)
+    }
+}
