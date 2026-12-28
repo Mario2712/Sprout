@@ -49,7 +49,7 @@ fun Onboarding() {
 }
 
 @Composable
-fun MoreScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit, light: Boolean, setLight: (Boolean) -> Unit) {
+fun MoreScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit, light: Boolean, setLight: (Boolean) -> Unit, files: () -> Unit) {
     val context = LocalContext.current
     val repo = context.repo
     val prefs = repo.prefs
@@ -58,6 +58,15 @@ fun MoreScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         section("Kontakte", visible.filter { it.type == Types.CONTACT }, { it[K.GROUP] }, open) { add(Editing(newId(), Types.CONTACT)) }
         section("Notizen", visible.filter { it.type == Types.NOTE }, { it[K.NOTE].take(80) }, open) { add(Editing(newId(), Types.NOTE)) }
+        item { Header("Fotos und PDFs") }
+        item {
+            Column {
+                OutlinedButton(files, Modifier.fillMaxWidth().testTag("all-files")) { Text("Alle ansehen (${Files.all(items).size})") }
+                Text("${megabytes(Files.used(items))} von 1 GB belegt", style = MaterialTheme.typography.bodyMedium)
+                if (Files.nearlyFull(items)) Text("Der Speicher ist fast voll. Lösche nicht mehr benötigte Dateien; ihr Platz wird nach 30 Tagen frei.",
+                    color = MaterialTheme.colorScheme.error)
+            }
+        }
         item { Header("Geburtstermin") }
         item {
             OutlinedButton({ open(Record(SETTINGS_ID, Types.SETTINGS)) }, Modifier.fillMaxWidth().testTag("birth")) {

@@ -7,6 +7,8 @@ package at.sprout.core
 object Merge {
     const val TRASH_MILLIS = 30L * 24 * 60 * 60 * 1000
 
+    private val FILE_KEYS = setOf(K.PATH, K.SIZE, K.REMOVED)
+
     private val order = compareBy<Field>({ it.t }, { it.by }, { it.v })
 
     fun field(a: Field, b: Field): Field = if (order.compare(a, b) >= 0) a else b
@@ -22,7 +24,8 @@ object Merge {
         records = store.records.mapValues { (_, r) ->
             val mark = r.fields[K.DELETED]
             if (mark != null && mark.v == "1" && now - mark.t > TRASH_MILLIS) {
-                r.copy(fields = mapOf(K.DELETED to mark))
+                // Bei Dateien bleibt der Pfad, damit sie auch in der Dropbox gelöscht werden können.
+                r.copy(fields = r.fields.filterKeys { it == K.DELETED || r.type == Types.FILE && it in FILE_KEYS })
             } else {
                 r
             }
@@ -45,6 +48,8 @@ object Merge {
     fun changedByOthers(before: Store, after: Store, me: String): List<Record> {
         val shown = Catalog.effective(after)
         return after.records.values.filter { r ->
+            r.type != Types.FILE || r[K.UPLOADED] == "1" && r[K.REMOVED] != "1"
+        }.filter { r ->
             val old = before.records[r.id]?.fields.orEmpty()
             r.fields.any { (k, f) -> f.by != me && old[k] != f }
         }.mapNotNull { shown[it.id] }

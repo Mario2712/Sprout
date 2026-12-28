@@ -114,6 +114,16 @@ class UiTest {
         scrollTo(hasTestTag("todo-exam:su5")).performClick()
         assertEquals("done", context.repo.store.value.records["exam:su5"]!![K.STATUS])
 
+        // Neue Notiz speichern und gleich anhängen; Drehen verliert den offenen Eintrag nicht
+        ui.onNodeWithTag("new").performClick()
+        ui.onNodeWithTag("new-note").performClick()
+        ui.onNodeWithTag("field-title").performTextInput("CCC Notiz")
+        ui.onNodeWithTag("save-files").performScrollTo().performClick()
+        waitFor(hasText("Fotos und PDFs (0 von 10)"))
+        ui.activityRule.scenario.recreate()
+        waitFor(hasText("Fotos und PDFs (0 von 10)"))
+        ui.onNodeWithContentDescription("Zurück").performClick()
+
         // Drehen und Neustart der Ansicht verlieren nichts
         ui.activityRule.scenario.recreate()
         waitFor(hasTestTag("tab-HOME"))
@@ -177,6 +187,27 @@ class ScreenshotTest {
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("ssw")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("ssw").assertTextEquals("23. SSW")
         shot("start")
+        // Eintrag mit erfundenem Bild: in der Untersuchung, im Vollbild und in der Übersicht
+        val picture = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(picture).apply {
+            drawColor(0xFF202020.toInt())
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB0B0B0.toInt(); textSize = 120f }
+            drawCircle(420f, 450f, 220f, paint); drawText("TESTBILD", 560f, 800f, paint)
+        }
+        val source = java.io.File(context.cacheDir, "test.jpg").apply { outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
+        repeat(2) { FileImport.add(context, "exam:su3", "Test", android.net.Uri.fromFile(source)) }
+        ui.onNodeWithTag("tab-EXAMS").performClick()
+        ui.onNodeWithTag("list").performScrollToNode(hasText("Schwangerenuntersuchung 3", substring = true))
+        ui.onNode(hasText("Schwangerenuntersuchung 3", substring = true)).performClick()
+        ui.onAllNodesWithTag("file")[0].performScrollTo(); shot("anhang")
+        ui.onAllNodesWithTag("file")[0].performClick(); ui.onNodeWithTag("viewer").assertExists(); shot("bild")
+        ui.onNodeWithContentDescription("Datei löschen").performClick(); ui.onNodeWithText("Löschen").performClick()
+        ui.waitUntil(5_000) { ui.onAllNodesWithTag("file").fetchSemanticsNodes().size == 1 }
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("tab-MORE").performClick()
+        ui.onNodeWithTag("list").performScrollToNode(hasTestTag("all-files")); ui.onNodeWithTag("all-files").performClick()
+        ui.onAllNodesWithTag("file").assertCountEquals(1); shot("dateien")
+        ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-EXAMS").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
         ui.onNodeWithTag("tab-CALENDAR").performClick(); ui.onNodeWithText("Zeitstrahl").performClick(); shot("zeitstrahl")
         ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen")
@@ -213,6 +244,43 @@ class DeviceTest {
         assertFalse("sehr-geheim" in raw)
         prefs.refreshToken = null
         assertNull(Prefs(context).refreshToken)
+    }
+
+    private fun source(name: String, bytes: ByteArray) = android.net.Uri.fromFile(java.io.File(context.cacheDir, name).apply { writeBytes(bytes) })
+    private fun rejects(message: String, name: String, bytes: ByteArray) {
+        val e = assertThrows(java.io.IOException::class.java) { FileImport.add(context, "p", "", source(name, bytes)) }
+        assertTrue(e.message, e.message!!.contains(message))
+    }
+
+    @Test fun fotosUndPdfsWerdenGeprueftUndVerkleinert() {
+        // Quer aufgenommen, laut Kamera um 90° gedreht: Die Vorschau muss hochkant sein
+        val photo = java.io.File(context.cacheDir, "foto.jpg")
+        photo.outputStream().use {
+            android.graphics.Bitmap.createBitmap(3000, 1500, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it)
+        }
+        android.media.ExifInterface(photo).apply { setAttribute("Orientation", "6"); saveAttributes() }
+        val id = FileImport.add(context, "p", "Größe/Test", android.net.Uri.fromFile(photo))
+        val r = context.repo.store.value.records[id]!!
+        assertTrue(r[K.PATH], Files.isValid(r) && r[K.PATH].startsWith("Fotos/"))
+        assertArrayEquals(photo.readBytes(), context.repo.box.outbox(id).readBytes())
+        val preview = android.graphics.BitmapFactory.decodeFile(context.repo.box.preview(id).path)
+        assertEquals(800 to 1600, preview.width to preview.height)
+        assertArrayEquals(photo.readBytes(), context.repo.original(r)!!.readBytes())
+
+        val doc = android.graphics.pdf.PdfDocument()
+        doc.finishPage(doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create()).apply { canvas.drawText("Befund", 50f, 50f, android.graphics.Paint()) })
+        val pdf = java.io.ByteArrayOutputStream().also(doc::writeTo).toByteArray()
+        val pdfId = FileImport.add(context, "p", "Befund", source("a.pdf", pdf))
+        assertTrue(context.repo.store.value.records[pdfId]!![K.PATH].startsWith("Dokumente/"))
+        assertTrue(context.repo.box.preview(pdfId).length() > 0)
+
+        rejects("Nur Fotos und PDFs", "video.jpg", "0000ftypmp42 kein Bild".toByteArray())
+        rejects("beschädigt", "kaputt.pdf", "%PDF-1.7 kaputt".toByteArray())
+        rejects("20 MB", "gross.jpg", photo.readBytes() + ByteArray(Files.MAX_SIZE.toInt()))
+        repeat(Files.MAX_PER_ENTRY - 2) { FileImport.add(context, "p", "x", source("a.pdf", pdf)) }
+        rejects("Mehr als 10", "a.pdf", pdf)
+        assertEquals(10, Files.of(context.repo.store.value.records, "p").size)
+        assertEquals(0, java.io.File(context.cacheDir, "import").list()!!.size)
     }
 
     private fun waitUntil(f: () -> Boolean) {

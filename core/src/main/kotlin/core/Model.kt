@@ -62,6 +62,11 @@ object K {
     const val BIRTH = "birth"
     const val PHASE = "phase"
     const val VACCINE = "vaccine"
+    const val PARENT = "parent"
+    const val PATH = "path"
+    const val SIZE = "size"
+    const val UPLOADED = "uploaded"
+    const val REMOVED = "removed"
 }
 
 object Types {
@@ -73,6 +78,7 @@ object Types {
     const val NOTE = "note"
     const val NAME = "name"
     const val SETTINGS = "settings"
+    const val FILE = "file"
 }
 
 const val SETTINGS_ID = "settings"

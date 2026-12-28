@@ -103,7 +103,7 @@ private val lightColors = lightColorScheme(
 )
 
 /** Was gerade bearbeitet wird. */
-data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap())
+data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap()) : java.io.Serializable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,6 +111,7 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     val repo = LocalContext.current.repo
     val store by repo.store.collectAsState()
     val syncError by repo.syncError.collectAsState()
+    val fileError by repo.fileError.collectAsState()
     val items = remember(store) { Catalog.effective(store) }
     val timeline = Timeline.of(items[SETTINGS_ID])
 
@@ -126,9 +127,10 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     // Merkt sich je Bereich Ansicht und Position, auch während ein Eintrag bearbeitet wird.
     val views = rememberSaveableStateHolder()
     var emergency by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Editing?>(null) }
+    var showFiles by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<Editing?>(null) }
     LaunchedEffect(requestedTab.value) {
-        requestedTab.value?.let { tab = it; editing = null; emergency = false; requestedTab.value = null }
+        requestedTab.value?.let { tab = it; editing = null; emergency = false; showFiles = false; requestedTab.value = null }
     }
 
     editing?.let { e ->
@@ -139,6 +141,10 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
     val add: (Editing) -> Unit = { editing = it }
     if (emergency) {
         EmergencyScreen(items, add) { emergency = false }
+        return
+    }
+    if (showFiles) {
+        FilesScreen(items) { showFiles = false }
         return
     }
     val visible = remember(items) { items.values.filter { !it.deleted } }
@@ -159,13 +165,13 @@ private fun App(requestedTab: MutableState<Tab?>, light: Boolean, setLight: (Boo
         },
     ) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad)) {
-            if (syncError.isNotEmpty()) Banner(syncError)
+            (syncError.ifEmpty { fileError }).let { if (it.isNotEmpty()) Banner(it) }
             views.SaveableStateProvider(tab.name) { when (tab) {
                 Tab.HOME -> HomeScreen(items, timeline, open, add) { tab = it }
                 Tab.EXAMS -> ExamsScreen(visible, timeline, open)
                 Tab.CALENDAR -> CalendarScreen(visible, timeline, open, add)
                 Tab.LISTS -> ListsScreen(visible, timeline, open, add)
-                Tab.MORE -> MoreScreen(items, timeline, open, add, light, setLight)
+                Tab.MORE -> MoreScreen(items, timeline, open, add, light, setLight) { showFiles = true }
             } }
         }
     }

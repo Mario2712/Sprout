@@ -56,8 +56,10 @@ Status: **Entwurf, wartet auf Freigabe**
 - Jedes Handy meldet sich selbst an, es werden keine Zugänge übertragen (kein QR-Code). „Trennen“
   widerruft den Zugang dieses Handys auch bei Dropbox.
 - Zugangsdaten liegen auf dem Handy geschützt und sind von Android-Backups ausgenommen.
-- Erlaubt sind Fotos und PDFs, keine Videos. Original in Dropbox, verkleinerte Version in der App.
-- Upload-Limits (Vorschlag):
+- Erlaubt sind Fotos und PDFs, keine Videos. Original in Dropbox (`Fotos`, `Dokumente`), verkleinerte
+  Version in der App und unter `Vorschau`. Das Original lädt die App erst beim Öffnen.
+- Gelöschte Dateien, auch die gelöschter Einträge, verschwinden nach 30 Tagen aus der Dropbox.
+- Upload-Limits:
 
   | Grenze | Wert |
   |---|---|

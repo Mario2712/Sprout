@@ -41,7 +41,17 @@ class Repo(private val context: Context) {
 
     /** Meldung zum letzten Sync, leer wenn alles passt. */
     val syncError = MutableStateFlow("")
+    val fileError = MutableStateFlow("")
     val prefs = Prefs(context)
+
+    val box = FileBox(context.filesDir, context.cacheDir)
+    private val fileLock = Any()
+    private val fileSync = FileSync(box, REMOTE_DIR, { store.value }, { id, changes -> edit(id, Types.FILE, changes) })
+
+    /** Zählt hoch, wenn neue Vorschauen auf dem Handy liegen. */
+    val filesRevision = MutableStateFlow(0)
+
+    private fun dropbox() = prefs.refreshToken?.let { DropboxClient(BuildConfig.DROPBOX_APP_KEY, it, prefs.folder) }
 
     private fun load(): Store =
         if (file.baseFile.exists()) StoreCodec.decode(file.readFully().decodeToString()) else Store()
@@ -70,15 +80,16 @@ class Repo(private val context: Context) {
 
     /** Netzwerk! Nur im Hintergrund aufrufen. Liefert Änderungen der anderen Person. */
     fun sync(): List<Record> = synchronized(syncLock) {
-        val token = prefs.refreshToken ?: return emptyList()
+        val client = dropbox() ?: return emptyList()
         try {
             val before = _store.value
-            val merged = Sync(DropboxClient(BuildConfig.DROPBOX_APP_KEY, token, prefs.folder), REMOTE_FILE, LEGACY_FILE).run(before)
+            val merged = Sync(client, REMOTE_FILE, LEGACY_FILE).run(before)
             // Inzwischen kann hier weitergetippt worden sein, daher nochmals zusammenführen.
             val after = change { Merge.stores(it, merged) }
             ReminderScheduler.run(context)
             prefs.lastSync = System.currentTimeMillis()
             syncError.value = ""
+            if (fileSync.pending()) Work.files(context)
             Merge.changedByOthers(before, after, prefs.author)
         } catch (e: Exception) {
             syncError.value = when (e) {
@@ -88,6 +99,23 @@ class Repo(private val context: Context) {
             throw e
         }
     }
+
+    /** Netzwerk! Eigene Sperre, damit große Fotos den Abgleich der Einträge nicht aufhalten. */
+    fun syncFiles(stopped: () -> Boolean): Unit = synchronized(fileLock) {
+        val client = dropbox() ?: return
+        try {
+            fileSync.run(client, stopped)
+            fileError.value = ""
+        } catch (e: DropboxFullException) {
+            fileError.value = e.message.orEmpty()
+            throw e
+        } finally {
+            filesRevision.value++
+        }
+    }
+
+    /** Netzwerk, falls das Original noch nicht auf dem Handy ist. */
+    fun original(r: Record): File? = fileSync.original(r, ::dropbox)
 
     /** Netzwerk! Löscht den Zugang immer lokal und widerruft ihn, wenn möglich, auch bei Dropbox. */
     fun disconnect() = synchronized(syncLock) {
@@ -106,7 +134,8 @@ class Repo(private val context: Context) {
 
     private companion object {
         // Eigener Unterordner, damit Tests nie die echten Daten berühren. Dropbox legt ihn beim ersten Hochladen an.
-        val REMOTE_FILE = if (BuildConfig.DEBUG) "/Debug/sprout.json" else "/Release/sprout.json"
+        val REMOTE_DIR = if (BuildConfig.DEBUG) "/Debug" else "/Release"
+        val REMOTE_FILE = "$REMOTE_DIR/sprout.json"
 
         // Bis 0.7.0 lagen die Testdaten direkt im eingestellten Ordner.
         val LEGACY_FILE = if (BuildConfig.DEBUG) "/sprout-debug.json" else null

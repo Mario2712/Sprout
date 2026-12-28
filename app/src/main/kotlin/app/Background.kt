@@ -112,6 +112,14 @@ object Work {
         Unit
     }
 
+    fun files(c: Context) {
+        WorkManager.getInstance(c).enqueueUniqueWork(
+            "files", ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<FileWorker>().setConstraints(online)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
+        )
+    }
+
     fun syncSoon(c: Context, delaySeconds: Long = 5) {
         WorkManager.getInstance(c).enqueueUniqueWork(
             "sync-now", ExistingWorkPolicy.REPLACE,
@@ -119,6 +127,20 @@ object Work {
                 .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build(),
         )
+    }
+}
+
+/** Fotos und PDFs hochladen, Vorschauen holen, endgültig Gelöschtes entfernen. */
+class FileWorker(c: Context, p: WorkerParameters) : Worker(c, p) {
+    override fun doWork(): Result = try {
+        applicationContext.repo.syncFiles { isStopped }
+        Result.success()
+    } catch (_: DropboxAuthException) {
+        Result.failure()
+    } catch (_: FolderMissingException) {
+        Result.failure()
+    } catch (_: Exception) {
+        Result.retry()
     }
 }
 

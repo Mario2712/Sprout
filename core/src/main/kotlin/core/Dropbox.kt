@@ -6,6 +6,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -16,6 +17,8 @@ import java.util.Base64
 
 /** Zugang wurde widerrufen: Das Handy muss neu verbunden werden. */
 class DropboxAuthException(message: String) : IOException(message)
+
+class DropboxFullException : IOException("In der Dropbox ist kein Platz mehr. Fotos und PDFs warten auf diesem Handy, bis wieder Platz ist.")
 
 /** Der eingestellte Ordner fehlt. Er wird nie automatisch angelegt, sonst liefen beide Handys bei Tippfehlern auseinander. */
 class FolderMissingException(folder: String) : IOException("Der Dropbox-Ordner „$folder“ wurde nicht gefunden. Bitte unter „Mehr“ prüfen.")
@@ -31,6 +34,14 @@ interface RemoteStore {
 
     /** Schreibt nur, wenn [rev] noch aktuell ist (null = Datei darf nicht existieren). false = Konflikt. */
     fun upload(path: String, bytes: ByteArray, rev: String?): Boolean
+}
+
+/** Große Dateien, direkt von und auf die Platte. */
+interface BlobStore {
+    fun put(path: String, file: File)
+    /** false = gibt es dort nicht */
+    fun get(path: String, target: File): Boolean
+    fun delete(path: String)
 }
 
 /** OAuth mit PKCE: kein App-Secret in der App. */
@@ -59,8 +70,9 @@ class DropboxClient(
     private val folder: String = "",
     private val apiHost: String = "https://api.dropboxapi.com",
     private val contentHost: String = "https://content.dropboxapi.com",
-) : RemoteStore {
+) : RemoteStore, BlobStore {
     private var accessToken: String? = null
+    private var folderChecked = false
 
     override fun download(path: String): RemoteFile? = authorized { token ->
         val c = open("$contentHost/2/files/download", token)
@@ -77,6 +89,52 @@ class DropboxClient(
     override fun upload(path: String, bytes: ByteArray, rev: String?): Boolean {
         if (rev == null && folder.isNotEmpty() && !folderExists()) throw FolderMissingException(folder)
         return write(path, bytes, rev)
+    }
+
+    /** Überschreibt: Der Pfad ist je Datei eindeutig, ein wiederholter Upload schadet also nicht. */
+    override fun put(path: String, file: File) {
+        if (!folderChecked && folder.isNotEmpty() && !folderExists()) throw FolderMissingException(folder)
+        folderChecked = true
+        authorized { token ->
+            val c = open("$contentHost/2/files/upload", token)
+            c.setRequestProperty("Dropbox-API-Arg", headerJson(buildJsonObject {
+                put("path", folder + path); put("mode", "overwrite"); put("mute", true)
+            }))
+            c.setRequestProperty("Content-Type", "application/octet-stream")
+            c.readTimeout = 120_000
+            c.setFixedLengthStreamingMode(file.length())
+            c.outputStream.use { out -> file.inputStream().use { it.copyTo(out) } }
+            val code = c.responseCode
+            if (code == 409) {
+                val error = c.errorText()
+                throw if ("insufficient_space" in error) DropboxFullException() else IOException("Dropbox: ${error.take(200)}")
+            }
+            c.check(code)
+        }
+    }
+
+    override fun get(path: String, target: File): Boolean = authorized { token ->
+        val c = open("$contentHost/2/files/download", token)
+        c.setRequestProperty("Dropbox-API-Arg", headerJson(buildJsonObject { put("path", folder + path) }))
+        c.setRequestProperty("Content-Type", "application/octet-stream")
+        c.outputStream.close()
+        val code = c.responseCode
+        if (code == 409 && "not_found" in c.errorText()) return@authorized false
+        c.check(code)
+        // Erst fertig geladen bekommt die Datei ihren Namen
+        target.parentFile.mkdirs()
+        val part = File(target.path + ".part")
+        c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
+        if (!part.renameTo(target)) throw IOException("Datei konnte nicht gespeichert werden.")
+        true
+    }
+
+    override fun delete(path: String) = authorized { token ->
+        val c = open("$apiHost/2/files/delete_v2", token)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(buildJsonObject { put("path", folder + path) }.toString().toByteArray()) }
+        val code = c.responseCode
+        if (code != 409 || "not_found" !in c.errorText()) c.check(code)
     }
 
     /** Macht den Zugang dieses Handys ungültig, samt Refresh-Token. */

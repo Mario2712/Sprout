@@ -78,20 +78,20 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
     val record = items[e.id]
     val specs = remember(e) { specs(e.type, e.id) }
     // Regeln wie „E-56“ als Datum zeigen; gespeichert wird nur, was sich gegenüber dieser Anzeige ändert.
-    val initial = remember(e) {
+    var initial by remember(e) { mutableStateOf(
         specs.associate { s ->
             val v = record?.get(s.key).orEmpty()
             s.key to if (s.key == K.DUE && v.isNotBlank()) t.due(v)?.toString().orEmpty() else v
-        }
-    }
+        },
+    ) }
     var values by rememberSaveable(e.id) { mutableStateOf(HashMap(initial + e.preset)) }
     var error by remember { mutableStateOf("") }
     var askDiscard by remember { mutableStateOf(false) }
     val changes = values.filter { (k, v) -> v != initial[k] }
-    val back = { if (changes == e.preset || changes.isEmpty()) close() else askDiscard = true }
+    val back = { if (changes.isEmpty() || record == null && changes == e.preset) close() else askDiscard = true }
     BackHandler { back() }
 
-    fun save() {
+    fun save(stay: Boolean = false) {
         val out = changes.toMutableMap()
         if (specs.any { it.key == K.TITLE } && values[K.TITLE].isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
         if (e.type == Types.APPOINTMENT && values[K.DATE].isNullOrBlank()) { error = "Bitte ein Datum wählen."; return }
@@ -100,7 +100,11 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
         if (e.type == Types.EXAM && K.DATE in out && out[K.DATE] != "" && values[K.STATUS] == "") out[K.STATUS] = ExamStatus.BOOKED.key
         if (e.type == Types.EXAM && Catalog.exam(e.id)?.optional == true && out[K.STATUS].orEmpty() != "") out[K.ACTIVE] = "1"
         if (out.isNotEmpty()) context.repo.edit(e.id, e.type, out)
-        close()
+        if (stay) {
+            values = HashMap(values + out)
+            initial = values
+            error = ""
+        } else close()
     }
 
     Scaffold(
@@ -112,7 +116,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
                     if (record != null && e.type != Types.SETTINGS && Catalog.exam(e.id) == null) {
                         IconButton({ context.repo.edit(e.id, e.type, mapOf(K.DELETED to "1")); close() }) { Icon(Icons.Default.Delete, "In den Papierkorb") }
                     }
-                    TextButton(::save, Modifier.testTag("save")) { Text("Speichern") }
+                    TextButton({ save() }, Modifier.testTag("save")) { Text("Speichern") }
                 },
             )
         },
@@ -131,6 +135,10 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
             if (values[K.DATE].orEmpty().isNotEmpty()) {
                 OutlinedButton({ addToCalendar(context, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty(), values) }) { Text("In den Google Kalender übernehmen") }
             }
+            if (e.type in WITH_FILES) {
+                if (record == null) OutlinedButton({ save(stay = true) }, Modifier.testTag("save-files")) { Text("Speichern und Fotos oder PDFs anhängen") }
+                else Attachments(e.id, record[K.TITLE])
+            }
             record?.lastChange?.let {
                 Text("Zuletzt geändert von ${displayName(it.by)}, ${it.t.asLocal().toLocalDate().de()}", style = MaterialTheme.typography.bodySmall)
             }
@@ -143,6 +151,8 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
         title = { Text("Änderungen speichern?") },
     )
 }
+
+private val WITH_FILES = setOf(Types.EXAM, Types.APPOINTMENT, Types.SHOPPING, Types.TASK, Types.NOTE)
 
 private fun addToCalendar(c: Context, title: String, v: Map<String, String>) {
     val date = LocalDate.parse(v[K.DATE])
