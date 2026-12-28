@@ -383,6 +383,14 @@ class ScreenshotTest {
 class DeviceTest {
     @get:Rule val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
 
+    /** Die Tests geben eine künstliche Uhrzeit vor; eine Hintergrundaufgabe würde sie auf die echte zurücksetzen. */
+    @org.junit.Before fun ohneHintergrundaufgaben() {
+        val work = androidx.work.WorkManager.getInstance(context)
+        work.cancelAllWork().result.get()
+        waitUntil { listOf("sync", "update", "sync-now", "files").none { n -> work.getWorkInfosForUniqueWork(n).get().any { !it.state.isFinished } } }
+        Thread.sleep(500) // ein schon laufender Aufruf kommt noch zu Ende
+    }
+
     @Test fun erinnerungErscheintEinmalUndNeutralAmSperrbildschirm() {
         val manager = context.getSystemService(NotificationManager::class.java)
         val start = LocalDate.now().plusDays(5).atTime(14, 0)
