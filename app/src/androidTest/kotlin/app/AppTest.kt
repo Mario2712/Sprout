@@ -24,6 +24,8 @@ class UiTest {
 
     private fun waitFor(m: SemanticsMatcher) = ui.waitUntil(10_000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
     private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {
+        // Während des Wischens sind zwei Seiten gleichzeitig zu sehen
+        ui.waitUntil(10_000) { ui.onAllNodesWithTag("list").fetchSemanticsNodes().size == 1 }
         ui.onNodeWithTag("list").performScrollToNode(m)
         return ui.onNode(m)
     }
