@@ -137,7 +137,7 @@ object Agenda {
         val birth = t.birth
         if (birth == null || today < birth) {
             val left = t.daysToGo(today)
-            return "Woche ${t.week(today)}" to if (left >= 0) "noch $left Tage" else "${-left} Tage über dem Termin"
+            return "SSW ${t.week(today)}" to if (left >= 0) "noch $left Tage" else "${-left} Tage über dem Termin"
         }
         val days = java.time.temporal.ChronoUnit.DAYS.between(birth, today)
         val months = java.time.temporal.ChronoUnit.MONTHS.between(birth, today)

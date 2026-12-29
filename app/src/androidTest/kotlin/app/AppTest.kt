@@ -39,7 +39,7 @@ class UiTest {
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithTag("start").performScrollTo().performClick()
         waitFor(hasTestTag("headline"))
-        ui.onNodeWithTag("headline").assertTextEquals("Woche 41")
+        ui.onNodeWithTag("headline").assertTextEquals("SSW 41")
 
         // Besorgung anlegen, abhaken, löschen, wiederherstellen
         ui.onNodeWithTag("tab-LISTS").performClick()
@@ -285,7 +285,7 @@ class BackupTest {
         ui.onNodeWithText("Export übernehmen").performScrollTo().assertExists()
         context.repo.importBackup(c)
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithTag("headline").assertTextEquals("Woche 23")
+        ui.onNodeWithTag("headline").assertTextEquals("SSW 23")
         assertTrue(context.repo.box.outbox("f1").exists() && context.repo.box.preview("f1").exists())
         assertEquals("", context.repo.store.value.records["f1"]!![K.UPLOADED])
 
@@ -359,7 +359,7 @@ class ScreenshotTest {
         add("exam:su3", Types.EXAM, K.STATUS to "booked", K.DATE to "${today.plusDays(4)}", K.TIME to "10:30", K.PLACE to "Ordination", K.DOCTOR to "Dr. Muster", K.COMPANION to "Beide")
         add("y", Types.TASK, K.TITLE to "Hebamme anrufen", K.DUE to "$today", K.ASSIGNEE to "Ben")
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithTag("headline").assertTextEquals("Woche 23")
+        ui.onNodeWithTag("headline").assertTextEquals("SSW 23")
         shot("start")
         ui.onNodeWithTag("list").performScrollToNode(hasTestTag("hints")); ui.onNodeWithTag("hints").performClick(); shot("hinweise")
         ui.onNodeWithContentDescription("Zurück").performClick()
@@ -470,7 +470,7 @@ class DeviceTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val view = SproutWidget.views(context).apply(context, android.widget.FrameLayout(context))
             fun text(id: Int) = view.findViewById<android.widget.TextView>(id).text.toString()
-            assertEquals("Woche 23 · noch 123 Tage", text(R.id.widget_title))
+            assertEquals("SSW 23 · noch 123 Tage", text(R.id.widget_title))
             assertTrue(text(R.id.widget_next).startsWith("Widgettermin"))
         }
         context.repo.edit("w", Types.APPOINTMENT, mapOf(K.DELETED to "1"))

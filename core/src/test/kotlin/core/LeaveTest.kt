@@ -204,7 +204,7 @@ class LeaveTest {
         assertTrue(Agenda.child(s.items(), s.t(), today).isEmpty())
         val born = s.s(K.BIRTH to "2031-03-02")
         assertEquals("exam:ku1", Agenda.child(born.items(), born.t(), LocalDate.of(2031, 3, 3)).first { it.record.id.startsWith("exam:ku") }.record.id)
-        assertEquals("Woche 33" to "noch 50 Tage", Agenda.headline(s.t(), today))
+        assertEquals("SSW 33" to "noch 50 Tage", Agenda.headline(s.t(), today))
         assertEquals("1 Tag alt", Agenda.headline(born.t(), LocalDate.of(2031, 3, 3)).first)
         assertEquals("5 Wochen alt" to "6. Lebenswoche", Agenda.headline(born.t(), LocalDate.of(2031, 4, 8)))
         assertEquals("3 Monate alt" to "4. Lebensmonat", Agenda.headline(born.t(), LocalDate.of(2031, 6, 5)))
