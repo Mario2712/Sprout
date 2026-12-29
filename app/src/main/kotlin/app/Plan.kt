@@ -114,7 +114,7 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
         all.mapValues { (_, bars) -> bars.filter { it.to >= from && it.from <= to || it.entry.record.id in kept } }.filterValues { it.isNotEmpty() }
     } }
     val list = rememberLazyListState()
-    KeepHeight(list, lanes.flatMap { (lane, bars) -> listOf(lane.name) + if (lane.name in closed) emptyList() else bars.map { it.entry.record.id } })
+    KeepHeight(list, lanes.flatMap { (lane, bars) -> listOf(lane.name) + if (lane.name in closed) emptyList<String>() else bars.map { it.entry.record.id } })
     val ticks by remember(axis) { derivedStateOf {
         val months = generateSequence(YearMonth.from(axis.first)) { it.plusMonths(1) }.takeWhile { it <= YearMonth.from(axis.last) }.toList()
         if (axis.span < OVERVIEW) months.flatMap { m -> listOf(1, 8, 15, 22, 29).filter { it <= m.lengthOfMonth() }.map(m::atDay) } else months.map { it.atDay(1) }
