@@ -55,6 +55,31 @@ object Agenda {
     fun sameVisit(a: Record, b: Record): Boolean =
         a[K.TIME].isNotBlank() && listOf(K.DATE, K.TIME, K.PLACE).all { a[it] == b[it] }
 
+    private val SECTIONS = setOf("Erledigt", "Überfällig", "Nächste 7 Tage", "Bald", "Später")
+
+    /** Aufgaben nach Dringlichkeit; ohne Datum nach Liste, Erledigtes zuletzt. */
+    fun tasks(rows: Collection<Record>, t: Timeline, today: LocalDate): List<Pair<String, List<Record>>> {
+        val due = rows.associateWith { r -> r[K.DUE].takeIf { it.isNotBlank() }?.let(t::due) }
+        fun section(r: Record): Pair<Int, String> {
+            val d = due[r]
+            return when {
+                isDone(r) -> 9 to "Erledigt"
+                d == null -> 5 to r[K.GROUP].ifBlank { "Ohne Datum" }.let { if (it in SECTIONS) "$it (Liste)" else it }
+                d < today -> 0 to "Überfällig"
+                d <= today.plusDays(6) -> 1 to "Nächste 7 Tage"
+                d <= today.plusDays(SOON_DAYS) -> 2 to "Bald"
+                else -> 3 to "Später"
+            }
+        }
+        return rows.groupBy(::section).toList().sortedWith(compareBy({ it.first.first }, { it.first.second }))
+            .map { (s, list) -> s.second to list.sortedWith(compareBy({ due[it] ?: LocalDate.MAX }, { it[K.PRIORITY] != "Hoch" }, { it[K.TITLE] })) }
+    }
+
+    /** Eine Aufgabe zu einem festen Zeitpunkt ist eigentlich ein Termin. */
+    fun asAppointment(v: Map<String, String>): Map<String, String> = mapOf(
+        K.TITLE to v[K.TITLE], K.DATE to v[K.DUE], K.COMPANION to v[K.ASSIGNEE], K.NOTE to v[K.NOTE], K.LINK to v[K.LINK], K.DONE to v[K.DONE],
+    ).mapNotNull { (k, x) -> x?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
+
     /** Offene Fragen für Ordination oder Hebamme. */
     fun questions(items: Collection<Record>): List<Record> =
         items.filter { it.type == Types.QUESTION && !it.deleted && !isDone(it) }.sortedWith(compareBy({ it[K.GROUP] }, { it[K.TITLE] }))

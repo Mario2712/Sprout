@@ -1,0 +1,31 @@
+package at.sprout.core
+
+/** Vorschläge für Ort und Arzt/Ärztin aus früheren Terminen und den Kontakten. */
+object Suggest {
+    private fun events(items: Map<String, Record>, r: Record) = items.values.filter {
+        (it.type == Types.EXAM || it.type == Types.APPOINTMENT) && !it.deleted && it.id != r.id
+    }
+
+    /** z. B. „exam:su“ für alle Schwangerenuntersuchungen; eigene Termine nach Titel */
+    private fun category(r: Record) = if (r.type == Types.EXAM) r.id.trimEnd { it.isDigit() } else r[K.TITLE].trim().lowercase()
+
+    /** Zuerst die gleiche Art von Untersuchung, dann derselbe Abschnitt (Schwangerschaft oder Kind), dann das Neueste. */
+    fun values(items: Map<String, Record>, r: Record, key: String): List<String> {
+        val child = Catalog.exam(r.id)?.child
+        val used = events(items, r).filter { it[key].isNotBlank() }.sortedWith(
+            compareBy({ category(it) != category(r) }, { child == null || Catalog.exam(it.id)?.child != child }, { -(it.fields[key]?.t ?: 0) }),
+        ).map { it[key].trim() }
+        val contacts = items.values.filter { it.type == Types.CONTACT && !it.deleted }.sortedBy { it[K.TITLE] }
+            .map { it[if (key == K.DOCTOR) K.TITLE else K.PLACE].trim() }
+        val own = if (key == K.PLACE) listOfNotNull(place(items, r)) else emptyList()
+        return (own + used + contacts).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    }
+
+    /** Ort, der zuletzt zu dieser Ärztin oder diesem Arzt gehört hat, sonst die Adresse aus den Kontakten. */
+    fun place(items: Map<String, Record>, r: Record): String? {
+        val who = r[K.DOCTOR].trim()
+        if (who.isEmpty()) return null
+        return events(items, r).filter { it[K.DOCTOR].trim().equals(who, true) && it[K.PLACE].isNotBlank() }.maxByOrNull { it.fields[K.PLACE]?.t ?: 0 }?.get(K.PLACE)?.trim()
+            ?: items.values.firstOrNull { it.type == Types.CONTACT && !it.deleted && it[K.TITLE].trim().equals(who, true) && it[K.PLACE].isNotBlank() }?.get(K.PLACE)?.trim()
+    }
+}

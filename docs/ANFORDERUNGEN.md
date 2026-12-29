@@ -30,6 +30,8 @@ Status: **Entwurf, wartet auf Freigabe**
 ## 3. Inhalte
 
 - **Termine:** Datum, Uhrzeit, Ort, Arzt/Ärztin, Begleitung, Notiz, Fragen, Dateien, Status.
+  Arzt/Ärztin und Ort werden aus früheren Terminen und Kontakten vorgeschlagen (`Suggest.kt`).
+- **Aufgaben:** nach Dringlichkeit gereiht, mit Datum auch in der Monatsansicht. Umwandelbar in einen Termin.
 - **Besorgungen:** Kategorie, Zuständigkeit, Priorität, Preis, Link, Herkunft, Budgetsumme.
 - **Vorlagen:** Erstausstattung, Kliniktasche, Behördenwege; alle änderbar.
 - **Zeiträume:** Mutterschutz, Papamonat, Karenz je Person, in der Liste „Karenz“ und im Kalender.

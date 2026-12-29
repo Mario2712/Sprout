@@ -37,15 +37,15 @@ private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
 
 /** Was sofort sichtbar ist. Alles Übrige steht unter „Mehr Angaben“ oder ist schon ausgefüllt. */
 private val SHORT = mapOf(
-    Types.EXAM to setOf(K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.COMPANION),
-    Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.COMPANION),
+    Types.EXAM to setOf(K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.DOCTOR, K.PLACE, K.COMPANION),
+    Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.PLACE, K.COMPANION),
     Types.SHOPPING to setOf(K.TITLE, K.PHASE, K.ASSIGNEE),
     Types.TASK to setOf(K.TITLE, K.DUE, K.ASSIGNEE),
 )
 
 private val eventSpecs = listOf(
-    Spec(K.DATE, "Datum", Kind.DATE), Spec(K.TIME, "Uhrzeit", Kind.TIME), Spec(K.PLACE, "Ort"),
-    Spec(K.DOCTOR, "Arzt/Ärztin"), Spec(K.COMPANION, "Wer geht mit?", Kind.PERSON),
+    Spec(K.DATE, "Datum", Kind.DATE), Spec(K.TIME, "Uhrzeit", Kind.TIME),
+    Spec(K.DOCTOR, "Arzt, Ärztin oder Hebamme"), Spec(K.PLACE, "Ort"), Spec(K.COMPANION, "Wer geht mit?", Kind.PERSON),
     Spec(K.QUESTIONS, "Fragen für den Termin", Kind.LONG), Spec(K.NOTE, "Notiz", Kind.LONG),
 )
 
@@ -58,7 +58,7 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         if (vaccine) add(Spec(K.VACCINE, "Impfstoff"))
         addAll(eventSpecs)
     }
-    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.DONE, "Erledigt", Kind.SWITCH)
+    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.LINK, "Link", Kind.LINK) + Spec(K.DONE, "Erledigt", Kind.SWITCH)
     Types.SHOPPING -> listOf(
         Spec(K.TITLE, "Was?"), Spec(K.PHASE, "Gebraucht ab", Kind.CHOICE, listOf("" to "–") + Phase.entries.map { it.key to it.label }),
         Spec(K.GROUP, "Kategorie"), Spec(K.PRICE, "Preis in €", Kind.MONEY),
@@ -88,7 +88,7 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () -> Unit) {
+fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (Editing) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val record = items[e.id]
     val specs = remember(e) { specs(e.type, e.id) }
@@ -104,7 +104,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
     var more by rememberSaveable(e.id) { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
     val changes = values.filter { (k, v) -> v != initial[k] }
-    val back = { if (changes.isEmpty() || record == null && changes == e.preset) close() else askDiscard = true }
+    val back = { if (changes.isEmpty() || record == null && changes == e.preset && !(e.type == Types.APPOINTMENT && K.TITLE in e.preset)) close() else askDiscard = true }
     BackHandler { back() }
 
     fun save(stay: Boolean = false) {
@@ -123,6 +123,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
         if (e.type == Types.EXAM && K.DATE in out && out[K.DATE] != "" && values[K.STATUS] == "") out[K.STATUS] = ExamStatus.BOOKED.key
         if (e.type == Types.EXAM && Catalog.exam(e.id)?.optional == true && out[K.STATUS].orEmpty() != "") out[K.ACTIVE] = "1"
         if (out.isNotEmpty()) context.repo.edit(e.id, e.type, out)
+        if (e.replaces.isNotEmpty()) context.repo.replace(e.replaces, e.id)
         if (stay) {
             values = HashMap(values + out)
             initial = values
@@ -156,7 +157,18 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
             }
             val short = SHORT[e.type]
             val shown = specs.filter { more || short == null || it.key in short || initial[it.key].orEmpty().isNotBlank() || it.key in e.preset || it.key == K.DONE && record != null }
-            shown.forEach { s -> FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) } }
+            val current = Record(e.id, e.type, (record?.fields.orEmpty()) + values.mapValues { Field(it.value, 0) })
+            shown.forEach { s ->
+                FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) }
+                if (s.key == K.DOCTOR || s.key == K.PLACE) Suggestions(s.key, values[s.key].orEmpty(), remember(items, values) { Suggest.values(items, current, s.key) }) { v ->
+                    val chosen = current.copy(fields = current.fields + (s.key to Field(v, 0)))
+                    val place = if (s.key == K.DOCTOR && values[K.PLACE].isNullOrBlank()) Suggest.place(items, chosen) else null
+                    values = HashMap(values + (s.key to v) + listOfNotNull(place?.let { K.PLACE to it }))
+                }
+            }
+            if (e.type == Types.TASK && Catalog.base[e.id] == null) TextButton({
+                switch(Editing(newId(), Types.APPOINTMENT, Agenda.asAppointment(values), if (record == null) "" else e.id))
+            }, Modifier.testTag("to-appointment")) { Text(if (record == null) "Fester Zeitpunkt? Als Termin anlegen" else "In einen Termin umwandeln") }
             LiveChecks(e, record, values, items, t)
             if (shown.size < specs.size) TextButton({ more = true }, Modifier.testTag("more-fields")) { Text("Mehr Angaben") }
             if (e.type == Types.APPOINTMENT || e.type == Types.EXAM && Agenda.isDone(record ?: Record(e.id, e.type)).not()) Questions(items)
@@ -178,6 +190,17 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, close: () 
         dismissButton = { TextButton(close) { Text("Verwerfen") } },
         title = { Text("Änderungen speichern?") },
     )
+}
+
+/** Antippen übernimmt; beim Tippen bleiben nur passende Vorschläge stehen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Suggestions(key: String, value: String, all: List<String>, set: (String) -> Unit) {
+    if (all.any { it.equals(value.trim(), true) }) return
+    val hits = all.filter { Search.plain(value.trim()) in Search.plain(it) }.take(4)
+    if (hits.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        hits.forEach { v -> SuggestionChip({ set(v) }, { Text(v) }, Modifier.testTag("suggest-$key")) }
+    }
 }
 
 /** Prüft schon beim Eingeben, als wäre der Eintrag gespeichert. */

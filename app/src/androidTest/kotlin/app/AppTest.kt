@@ -148,6 +148,31 @@ class UiTest {
         scrollTo(hasTestTag("todo-${task.id}")).assertIsOn()
         scrollTo(hasTestTag("next")).assert(hasText("Schwangerenuntersuchung 5"))
 
+        // Aufgabe mit Datum: im Monat sichtbar, als Termin umwandelbar; Arzt samt Ort wird später vorgeschlagen
+        val day = LocalDate.now()
+        context.repo.edit("ziel", Types.TASK, mapOf(K.TITLE to "CCB Beratung", K.DUE to "$day", K.ASSIGNEE to "Beide"))
+        ui.onNodeWithTag("tab-PLAN").performClick()
+        ui.onNodeWithTag("plan-MONTH").performClick()
+        scrollTo(hasText("CCB Beratung")).performClick()
+        ui.onNodeWithTag("to-appointment").performScrollTo().performClick()
+        ui.onNodeWithTag("field-title").assertTextContains("CCB Beratung")
+        ui.onNodeWithTag("field-place").performScrollTo().performTextInput("Hauptplatz")
+        ui.onNodeWithTag("more-fields").performScrollTo().performClick()
+        ui.onNodeWithTag("field-doctor").performScrollTo().performTextInput("Dr. Test")
+        ui.onNodeWithTag("save").performClick()
+        assertTrue(context.repo.store.value.records["ziel"]!!.deleted)
+        val moved = context.repo.store.value.records.values.single { it[K.TITLE] == "CCB Beratung" && !it.deleted }
+        assertEquals(listOf(Types.APPOINTMENT, "$day", "Beide", "Hauptplatz"), listOf(moved.type, moved[K.DATE], moved[K.COMPANION], moved[K.PLACE]))
+        ui.onNodeWithTag("plan-CARE").performClick()
+        ui.onNodeWithTag("exams").performClick()
+        scrollTo(hasText("Kindesuntersuchung 1", substring = true)).performClick()
+        ui.onNode(hasTestTag("suggest-doctor") and hasText("Dr. Test")).performScrollTo().performClick()
+        ui.onNodeWithTag("field-doctor").assertTextContains("Dr. Test")
+        ui.onNodeWithTag("field-place").assertTextContains("Hauptplatz")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithText("Verwerfen").performClick()
+        ui.onNodeWithTag("tab-HOME").performClick()
+
         // Neue Notiz speichern und gleich anhängen; Drehen verliert den offenen Eintrag nicht
         ui.onNodeWithTag("new").performClick()
         ui.onNodeWithTag("new-note").performClick()
@@ -324,7 +349,7 @@ class ScreenshotTest {
         context.repo.prefs.myName = "Ben"
         add(SETTINGS_ID, Types.SETTINGS, K.EDD to "${today.plusDays(123)}")
         add("exam:su2", Types.EXAM, K.STATUS to "done", K.DATE to "${today.minusDays(20)}")
-        add("exam:su3", Types.EXAM, K.STATUS to "booked", K.DATE to "${today.plusDays(4)}", K.TIME to "10:30", K.PLACE to "Ordination", K.COMPANION to "Beide")
+        add("exam:su3", Types.EXAM, K.STATUS to "booked", K.DATE to "${today.plusDays(4)}", K.TIME to "10:30", K.PLACE to "Ordination", K.DOCTOR to "Dr. Muster", K.COMPANION to "Beide")
         add("y", Types.TASK, K.TITLE to "Hebamme anrufen", K.DUE to "$today", K.ASSIGNEE to "Ben")
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("headline").assertTextEquals("Woche 23")
@@ -356,7 +381,7 @@ class ScreenshotTest {
         shot("dateien")
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
-        ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen")
+        ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen"); ui.onNodeWithTag("list-TASKS").performClick(); shot("aufgaben")
         val file = """{"sproutImport":1,"entries":[
             {"id":"p1","type":"period","fields":{"title":"Karenz","assignee":"Mama","date":"${today.minusDays(5)}","end":"${today.plusDays(200)}","note":"Notiz dazu"}},
             {"id":"p2","type":"period","fields":{"title":"Papamonat","assignee":"Papa","date":"${today.plusDays(30)}","end":"${today.plusDays(60)}"}},

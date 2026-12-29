@@ -78,6 +78,13 @@ class Repo(private val context: Context) {
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
+    /** Der neue Eintrag übernimmt die Dateien, der alte kommt in den Papierkorb. */
+    fun replace(old: String, new: String) {
+        val r = store.value.records[old]?.takeIf { !it.deleted } ?: return
+        Files.of(store.value.records, old).forEach { edit(it.id, Types.FILE, mapOf(K.PARENT to new)) }
+        edit(old, r.type, mapOf(K.DELETED to "1"))
+    }
+
     fun import(items: List<Import.Item>) {
         change { Import.apply(it, items, System.currentTimeMillis(), prefs.author) }
         ReminderScheduler.run(context)

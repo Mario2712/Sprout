@@ -114,7 +114,7 @@ private val lightColors = lightColorScheme(
 )
 
 /** Was gerade bearbeitet wird. */
-data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap()) : java.io.Serializable
+data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap(), /** Wird beim Speichern durch diesen Eintrag ersetzt */ val replaces: String = "") : java.io.Serializable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,7 +149,7 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
     }
 
     editing?.let { e ->
-        RecordEditor(e, items, timeline) { editing = null }
+        RecordEditor(e, items, timeline, { editing = it }) { editing = null }
         return
     }
     val open: (Record) -> Unit = { editing = Editing(it.id, it.type) }

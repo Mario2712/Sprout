@@ -80,7 +80,7 @@ fun RowCard(title: String, sub: String, onClick: () -> Unit, highlight: Boolean 
 }
 
 fun eventText(r: Record) = listOfNotNull(
-    r.date()?.let { "${it.format(weekday)} ${it.de()}" }, r[K.TIME].ifBlank { null }, r[K.PLACE].ifBlank { null },
+    r.date()?.let { "${it.format(weekday)} ${it.de()}" }, r[K.TIME].ifBlank { null }, r[K.DOCTOR].ifBlank { null }, r[K.PLACE].ifBlank { null },
 ).joinToString(" · ")
 
 fun periodText(r: Record): String {
@@ -184,7 +184,7 @@ fun PlanScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (E
             views.SaveableStateProvider(view.name) {
                 when (view) {
                     PlanView.PATH -> GanttView(items.associateBy { it.id }, t, today, open)
-                    PlanView.MONTH -> MonthView(items, today, LocalDate.parse(selected), { selected = "$it" }, open)
+                    PlanView.MONTH -> MonthView(items, t, today, LocalDate.parse(selected), { selected = "$it" }, open)
                     PlanView.CARE -> ExamsScreen(items, t, open)
                 }
             }
@@ -199,9 +199,11 @@ fun BoxScope.AddButton(onClick: () -> Unit) = FloatingActionButton(
 ) { Icon(Icons.Default.Add, "Hinzufügen") }
 
 @Composable
-private fun MonthView(items: List<Record>, today: LocalDate, selected: LocalDate, select: (LocalDate) -> Unit, open: (Record) -> Unit) {
+private fun MonthView(items: List<Record>, t: Timeline, today: LocalDate, selected: LocalDate, select: (LocalDate) -> Unit, open: (Record) -> Unit) {
     val month = YearMonth.from(selected)
     val events = items.filter { it.isEvent }.mapNotNull { r -> r.date()?.let { it to r } }.groupBy({ it.first }, { it.second })
+    // Auch Aufgaben und Besorgungen mit Datum
+    val due = items.filter { it.type == Types.TASK || it.type == Types.SHOPPING }.mapNotNull { r -> taskDue(r, t)?.let { it to r } }.groupBy({ it.first }, { it.second })
     val first = month.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
     ScreenList {
         item {
@@ -218,7 +220,7 @@ private fun MonthView(items: List<Record>, today: LocalDate, selected: LocalDate
                         Column(
                             Modifier.weight(1f).height(48.dp).padding(2.dp).clip(RoundedCornerShape(12.dp)).background(color)
                                 .clickable { select(d) }
-                                .semantics(mergeDescendants = true) { if (d in events) contentDescription = "${d.de()}, ${events[d]!!.size} Termine" },
+                                .semantics(mergeDescendants = true) { val n = events[d].orEmpty().size + due[d].orEmpty().size; if (n > 0) contentDescription = "${d.de()}, " + if (n == 1) "1 Eintrag" else "$n Einträge" },
                             Arrangement.Center, Alignment.CenterHorizontally,
                         ) {
                             Text("${d.dayOfMonth}", fontWeight = if (d == today) FontWeight.Bold else null, color = when {
@@ -226,7 +228,7 @@ private fun MonthView(items: List<Record>, today: LocalDate, selected: LocalDate
                                 YearMonth.from(d) != month -> MaterialTheme.colorScheme.outline
                                 else -> MaterialTheme.colorScheme.onSurface
                             })
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (d in events) MaterialTheme.colorScheme.primary else color))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (d in events) MaterialTheme.colorScheme.primary else if (d in due) MaterialTheme.colorScheme.tertiary else color))
                         }
                     }
                 }
@@ -235,8 +237,12 @@ private fun MonthView(items: List<Record>, today: LocalDate, selected: LocalDate
         item { Header(selected.de()) }
         val list = events[selected].orEmpty().sortedBy { it[K.TIME] }
         val periods = items.filter { r -> r.type == Types.PERIOD && r.date()?.let { selected >= it && selected <= (Agenda.end(r) ?: it) } == true }
-        if (list.isEmpty() && periods.isEmpty()) item { Text("Keine Termine") }
+        val tasks = due[selected].orEmpty().sortedBy { it[K.TITLE] }
+        if (list.isEmpty() && periods.isEmpty() && tasks.isEmpty()) item { Text("Nichts eingetragen") }
         items(list, { it.id }) { RowCard(it[K.TITLE], eventText(it), { open(it) }) }
+        items(tasks, { it.id }) { r ->
+            RowCard(r[K.TITLE], listOf(if (r.type == Types.TASK) "Aufgabe, fällig" else "Besorgung, fällig", r[K.ASSIGNEE]).filter { it.isNotBlank() }.joinToString(" · "), { open(r) }, done = Agenda.isDone(r))
+        }
         items(periods, { it.id }) { RowCard(it[K.TITLE], periodText(it), { open(it) }) }
     }
 }
@@ -270,14 +276,15 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
                     Text("Sammelt hier Fragen für die nächste Untersuchung. Beim Termin erscheinen sie zum Abhaken.", Modifier.padding(top = 16.dp))
                 }
                 if (tab != ListTab.QUESTIONS) item { MineChip(mine) { mine = it } }
-                val groups = if (tab == ListTab.SHOPPING) {
+                val groups = if (tab == ListTab.TASKS) Agenda.tasks(rows, t, LocalDate.now()).toMap()
+                else if (tab == ListTab.SHOPPING) {
                     // Nach Zeitpunkt; Eigenes ohne Angabe steht oben.
                     rows.groupBy { Phase.of(it[K.PHASE]) }.toList().sortedBy { it.first?.ordinal ?: -1 }
                         .associate { (p, list) -> (p?.label ?: "Ohne Zeitpunkt") to list }
-                } else rows.groupBy { it[K.GROUP].ifBlank { if (tab == ListTab.QUESTIONS) "Allgemein" else "Sonstiges" } }
+                } else rows.groupBy { it[K.GROUP].ifBlank { "Allgemein" } }
                 groups.forEach { (g, list) ->
                     if (g.isNotEmpty()) item("g$g") { Header(g) }
-                    items(list.sortedWith(compareBy({ it[K.DONE] == "1" }, { it[K.PRIORITY] != "Hoch" }, { taskDue(it, t) ?: LocalDate.MAX }, { it[K.TITLE] })), { it.id }) { r ->
+                    items(if (tab == ListTab.TASKS) list else list.sortedWith(compareBy({ it[K.DONE] == "1" }, { it[K.PRIORITY] != "Hoch" }, { taskDue(it, t) ?: LocalDate.MAX }, { it[K.TITLE] })), { it.id }) { r ->
                         val done = r[K.DONE] == "1"
                         RowCard(
                             r[K.TITLE],
@@ -285,7 +292,7 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
                                 "Wichtig".takeIf { r[K.PRIORITY] == "Hoch" },
                                 taskDue(r, t)?.let { "Bis ${it.de()}" },
                                 r[K.ASSIGNEE].ifBlank { null },
-                                r[K.GROUP].takeIf { tab == ListTab.SHOPPING && it.isNotBlank() },
+                                r[K.GROUP].takeIf { it.isNotBlank() && it != g && tab != ListTab.QUESTIONS },
                                 r[K.NOTE].takeIf { tab == ListTab.QUESTIONS && it.isNotBlank() },
                                 r[K.ORIGIN].ifBlank { null },
                                 price(r[K.PRICE]).takeIf { it > 0 }?.let(::euro),

@@ -140,6 +140,30 @@ class LeaveTest {
         assertEquals(1, ok.let { Merge.edit(it, "task:papamonat", Types.TASK, mapOf(K.DUE to "2030-12-21"), 4, "A") }.let { Checks.open(it.items(), it.t(), today) }.size)
     }
 
+    @Test fun `Vorschlaege fuer Arzt und Ort aus frueheren Eintraegen`() {
+        fun Store.e(id: String, type: String, t: Long, vararg f: Pair<String, String>) = Merge.edit(this, id, type, mapOf(*f), t, "A")
+        val s = base.e("exam:su1", Types.EXAM, 10, K.DOCTOR to "Dr. Frau", K.PLACE to "Hauptplatz").e("exam:us1", Types.EXAM, 20, K.DOCTOR to "Dr. Bild")
+            .e("exam:ku1", Types.EXAM, 30, K.DOCTOR to "Dr. Kind").e("w", Types.APPOINTMENT, 40, K.TITLE to "Weg", K.DOCTOR to "Dr. Weg", K.DELETED to "1")
+            .e("c", Types.CONTACT, 1, K.TITLE to "Dr. Kontakt", K.PLACE to "Nebengasse").e("exam:su3", Types.EXAM, 5, K.DOCTOR to "dr. frau ")
+        val i = s.items()
+        assertEquals(listOf("Dr. Frau", "Dr. Bild", "Dr. Kind", "Dr. Kontakt"), Suggest.values(i, i["exam:su2"]!!, K.DOCTOR))
+        assertEquals("Dr. Kind", Suggest.values(i, i["exam:ku2"]!!, K.DOCTOR).first())
+        fun at(d: String) = Record("exam:su2", Types.EXAM, mapOf(K.DOCTOR to Field(d, 0)))
+        assertEquals("Hauptplatz", Suggest.place(i, at("dr. frau"))); assertEquals("Nebengasse", Suggest.place(i, at("Dr. Kontakt")))
+        assertNull(Suggest.place(i, at("Dr. Bild"))); assertNull(Suggest.place(i, at("")))
+        assertEquals("Nebengasse", Suggest.values(i, at("Dr. Kontakt"), K.PLACE).first())
+    }
+
+    @Test fun `Aufgaben nach Dringlichkeit und als Termin`() {
+        val today = LocalDate.of(2030, 9, 1)
+        fun task(id: String, vararg f: Pair<String, String>) = Record(id, Types.TASK, mapOf(K.TITLE to id, *f).mapValues { Field(it.value, 1) })
+        val s = Agenda.tasks(listOf(task("spaet", K.DUE to "2031-01-01"), task("tasche", K.GROUP to "Kliniktasche"), task("ohne"), task("name", K.GROUP to "Später"), task("fertig", K.DONE to "1", K.DUE to "2030-08-01"),
+            task("alt", K.DUE to "2030-08-31"), task("b", K.DUE to "2030-09-07"), task("a", K.DUE to "2030-09-01"), task("bald", K.DUE to "2030-09-08")), base.t(), today)
+        assertEquals(listOf("Überfällig" to listOf("alt"), "Nächste 7 Tage" to listOf("a", "b"), "Bald" to listOf("bald"), "Später" to listOf("spaet"),
+            "Kliniktasche" to listOf("tasche"), "Ohne Datum" to listOf("ohne"), "Später (Liste)" to listOf("name"), "Erledigt" to listOf("fertig")), s.map { (n, l) -> n to l.map { it.id } })
+        assertEquals(mapOf(K.TITLE to "Beratung", K.DATE to "2030-09-07", K.COMPANION to BOTH), Agenda.asAppointment(mapOf(K.TITLE to "Beratung", K.DUE to "2030-09-07", K.ASSIGNEE to BOTH, K.NOTE to "", K.GROUP to "x")))
+    }
+
     @Test fun `Suche findet Woerter in allen Feldern`() {
         val s = plan.let { Merge.edit(it, "n", Types.NOTE, mapOf(K.TITLE to "Größe", K.NOTE to "Kinderwagen für Oma"), 3, "A") }
             .let { Merge.edit(it, "x", Types.NOTE, mapOf(K.TITLE to "Größe alt", K.DELETED to "1"), 3, "A") }
