@@ -187,6 +187,37 @@ class LeaveTest {
         assertEquals(5, bars.size); assertTrue(bars.all { it.entry.record.id == it.together.first().id })
     }
 
+    @Test fun `Fragen gehoeren zu Terminen`() {
+        fun Store.e(id: String, type: String, vararg f: Pair<String, String>) = Merge.edit(this, id, type, mapOf(*f), 3, "A")
+        val s = base.e("exam:us1", Types.EXAM, K.STATUS to "booked", K.DATE to "2030-08-20", K.TIME to "10:00").e("exam:su1", Types.EXAM, K.STATUS to "booked", K.DATE to "2030-08-20", K.TIME to "10:00")
+            .e("kurs", Types.APPOINTMENT, K.TITLE to "Kurs", K.DATE to "2030-08-21").e("allgemein", Types.QUESTION, K.TITLE to "Allgemein?")
+            .e("us", Types.QUESTION, K.TITLE to "Bild?", K.EVENT to "exam:us1").e("weg", Types.QUESTION, K.TITLE to "Weg?", K.EVENT to "gibtsnicht").e("fertig", Types.QUESTION, K.TITLE to "Fertig?", K.DONE to "1")
+        fun of(x: Store, id: String) = x.items().let { i -> Agenda.questionsFor(i, i[id]!!).map { it.id } }
+        assertEquals(listOf("us", "allgemein", "weg"), of(s, "exam:us1")); assertEquals(listOf("us", "allgemein", "weg"), of(s, "exam:su1"))
+        assertTrue(of(s, "kurs").isEmpty()); assertEquals(listOf("allgemein", "weg"), of(s, "exam:su2"))
+        // Unbeantwortetes eines erledigten Termins taucht beim nächsten wieder auf, Beantwortetes bleibt beim Termin
+        val done = s.e("exam:us1", Types.EXAM, K.STATUS to "done")
+        assertTrue("us" in of(done, "exam:su2")); assertEquals(listOf("us"), of(done.e("us", Types.QUESTION, K.DONE to "1"), "exam:us1"))
+        assertEquals(listOf("exam:su1", "exam:us1", "kurs"), Agenda.upcoming(s.items(), s.t(), LocalDate.of(2030, 8, 20)).map { it.id })
+        val q = Lists.questions(s.items().values.filter { it.type == Types.QUESTION }, s.items())
+        assertEquals(listOf("Für den nächsten Arzttermin" to 2, "Ultraschall 1" to 1, "Geklärt" to 1), q.map { it.label to it.rows.size })
+    }
+
+    @Test fun `Listen oeffnen nur, was bald dran ist`() {
+        val i = Merge.edit(base, "shop:4-0", Types.SHOPPING, mapOf(K.DONE to "1"), 3, "A").items().values.toList()
+        val shop = Lists.shopping(i.filter { it.type == Types.SHOPPING }, base.t())
+        assertEquals(listOf("Vor der Geburt", "Erste Wochen", "Ab etwa 6 Monaten", "Ab etwa 9–12 Monaten", "Erledigt"), shop.map { it.label })
+        assertEquals(listOf(true, false, false, false, false), shop.map { it.open })
+        assertEquals(shop.first().rows.map { it[K.GROUP] }.distinct().size, shop.first().rows.zipWithNext().count { (a, b) -> a[K.GROUP] != b[K.GROUP] } + 1)
+        val tasks = Lists.tasks(i.filter { it.type == Types.TASK }, base.t(), LocalDate.of(2030, 9, 1))
+        assertTrue(tasks.first { it.label == "Kliniktasche" }.let { !it.open }); assertTrue(tasks.first().open)
+        assertEquals(listOf("Anna"), Lists.likes(Record("n", Types.NAME, (Lists.like("Anna", true) + Lists.like("Ben", false)).mapValues { Field(it.value, 1) })))
+        fun file(parent: String, t: Long) = Record("f", Types.FILE, mapOf(K.PATH to Field("Fotos/x.jpg", t), K.PARENT to Field(parent, t)))
+        val day = 24L * 60 * 60 * 1000
+        fun orphans(f: Record, now: Long) = Files.orphans(base.items() + ("f" to f), now).size
+        assertEquals(listOf(1, 0, 0), listOf(orphans(file("neu", 1), day + 2), orphans(file("neu", 1), day), orphans(file("exam:su1", 1), day * 9)))
+    }
+
     @Test fun `vorhandene Kategorien`() {
         fun Store.e(id: String, type: String, g: String, vararg f: Pair<String, String>) = Merge.edit(this, id, type, mapOf(K.TITLE to id, K.GROUP to g, *f), 3, "A")
         val i = base.e("a", Types.APPOINTMENT, "Beratung").e("t", Types.TASK, "beratung ").e("ä", Types.TASK, "Ämter").e("x", Types.TASK, "Weg", K.DELETED to "1").e("c", Types.CONTACT, "Physiotherapie").items()

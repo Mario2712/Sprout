@@ -68,6 +68,8 @@ object K {
     const val UPLOADED = "uploaded"
     const val REMOVED = "removed"
     const val END = "end"
+    /** Frage: Kennung des Termins, zu dem sie gehört */
+    const val EVENT = "event"
     /** Arzttermin: erscheint auch in der Vorsorge */
     const val MEDICAL = "medical"
 }

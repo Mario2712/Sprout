@@ -58,7 +58,7 @@ fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Un
     val context = LocalContext.current
     val repo = context.repo
     val prefs = repo.prefs
-    val trash = items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && System.currentTimeMillis() - (it.fields[K.DELETED]?.t ?: 0) < Merge.TRASH_MILLIS }
+    val trash = items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && (it.type != Types.FILE || it[K.PARENT] in items) && System.currentTimeMillis() - (it.fields[K.DELETED]?.t ?: 0) < Merge.TRASH_MILLIS }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Header("Export") }
         item { ExportSection() }

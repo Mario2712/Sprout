@@ -66,7 +66,7 @@ fun entryText(e: Entry, today: LocalDate): String {
 }
 
 @Composable
-private fun People(who: String, all: List<String>) {
+fun People(who: String, all: List<String>) {
     if (who.isBlank()) return
     val both = who == BOTH
     Box(
@@ -176,7 +176,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
     val child = remember(items, today) { Agenda.child(items, t, today).filter { it.record != home.next?.record }.take(4) }
     val shopping = remember(items, today) { Agenda.shopping(items, t, today).values.sumOf { it.size } }
     val names = remember(items) { people(items.values) }
-    val questions = remember(items) { Agenda.questions(items.values).size }
+    val questions = remember(items, home) { home.next?.let { e -> Agenda.questionsFor(items, e.record).count { !Agenda.isDone(it) } } ?: 0 }
     val hints = remember(items, today) { Checks.open(items, t, today) }
     val openVisit = rememberVisit(items, open)
     val rows = if (showAll) focus else focus.take(4)
@@ -246,7 +246,8 @@ private val emergencyNumbers = listOf(
 fun EmergencyScreen(items: Map<String, Record>, add: (Editing) -> Unit, open: (Record) -> Unit, close: () -> Unit) {
     BackHandler { close() }
     val contacts = items.values.filter { it.type == Types.CONTACT && !it.deleted }.sortedBy { it[K.TITLE] }
-    val missing = listOf("Geburtsklinik", "Hebamme", "Kinderarzt/-ärztin").filter { role -> contacts.none { it[K.GROUP] == role } }
+    // Bei wem ihr schon Termine habt, aber noch keine Nummer
+    val known = remember(items) { Suggest.values(items, Record("", Types.APPOINTMENT), K.DOCTOR) }.filter { n -> contacts.none { it[K.TITLE].trim().equals(n, true) } }
     Scaffold(topBar = {
         TopAppBar({ Text("Kontakte und Notfall") }, navigationIcon = { IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } })
     }) { pad ->
@@ -257,12 +258,14 @@ fun EmergencyScreen(items: Map<String, Record>, add: (Editing) -> Unit, open: (R
             items(emergencyNumbers, { it.second }) { (name, number, hint) -> CallCard(name, number, hint, name == "Rettung") }
             item { Header("Eure Kontakte") }
             items(contacts, { it.id }) { c -> CallCard(c[K.TITLE], c[K.PHONE], c[K.GROUP], false) { open(c) } }
-            items(missing, { "add-$it" }) { role ->
-                OutlinedButton({ add(Editing(newId(), Types.CONTACT, mapOf(K.TITLE to role, K.GROUP to role))) }, Modifier.fillMaxWidth()) {
-                    Text("$role eintragen")
-                }
+            if (contacts.isEmpty()) item("hint") { Text("Ordination, Hebamme, Geburtsklinik oder wen ihr sonst braucht. Kontakte mit Adresse füllen bei Terminen auch den Ort aus.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item("add") { OutlinedButton({ add(Editing(newId(), Types.CONTACT)) }, Modifier.fillMaxWidth().testTag("add")) { Text("Kontakt hinzufügen") } }
+            if (known.isNotEmpty()) item("known") { Header("Aus euren Terminen, noch ohne Nummer") }
+            items(known, { "add-$it" }) { n ->
+                RowCard(n, "Antippen, um die Nummer einzutragen", {
+                    add(Editing(newId(), Types.CONTACT, mapOf(K.TITLE to n) + listOfNotNull(Suggest.place(items, Record("", Types.APPOINTMENT, mapOf(K.DOCTOR to Field(n, 0))))?.let { K.PLACE to it })))
+                })
             }
-            item("add") { TextButton({ add(Editing(newId(), Types.CONTACT)) }, Modifier.testTag("add")) { Text("Anderen Kontakt hinzufügen") } }
         }
     }
 }

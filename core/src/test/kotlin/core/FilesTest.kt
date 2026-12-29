@@ -163,7 +163,7 @@ class FilesTest {
     }
 
     @Test fun `Hinweis ans andere Handy erst, wenn die Datei da ist`() {
-        a.add("f1")
+        a.add("f1", "exam:us1"); a.add("f2", "noch-nicht-gespeichert")
         assertTrue(Merge.changedByOthers(Store(), a.store, "B").isEmpty())
         a.sync.run(blobs)
         assertEquals(listOf("f1"), Merge.changedByOthers(Store(), a.store, "B").map { it.id })

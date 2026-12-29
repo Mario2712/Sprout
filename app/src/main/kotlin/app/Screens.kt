@@ -125,6 +125,16 @@ fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
 }
 
 @Composable
+private fun SectionHeader(label: String, count: Int, isOpen: Boolean, tag: String, toggle: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = if (isOpen) "Zuklappen" else "Aufklappen", onClick = toggle).testTag(tag).heightIn(min = 52.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.padding(start = 8.dp))
+}
+
+@Composable
 private fun ExamList(items: List<Record>, t: Timeline, vaccines: Boolean, open: (Record) -> Unit) {
     val byId = remember(items) { items.associateBy { it.id } }
     val today = rememberToday()
@@ -140,16 +150,7 @@ private fun ExamList(items: List<Record>, t: Timeline, vaccines: Boolean, open: 
         sections.forEach { (s, rows) ->
             val isOpen = s.open != (s.name in toggled)
             item(s.name) {
-                Row(
-                    Modifier.fillMaxWidth().clickable(onClickLabel = if (isOpen) "Zuklappen" else "Aufklappen") {
-                        toggled = if (s.name in toggled) toggled - s.name else toggled + s.name
-                    }.testTag("care-${s.name}").heightIn(min = 52.dp).semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(s.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Text("${rows.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Icon(if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.padding(start = 8.dp))
-                }
+                SectionHeader(s.label, rows.size, isOpen, "care-${s.name}") { toggled = if (s.name in toggled) toggled - s.name else toggled + s.name }
             }
             if (isOpen) items(rows, { it.id }) { CareRow(it, s, t, byId) { open(it) } }
             item("line-${s.name}") { HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant) }
@@ -372,6 +373,20 @@ private enum class ListTab(val label: String, val type: String) {
     SHOPPING("Besorgungen", Types.SHOPPING), TASKS("Aufgaben", Types.TASK), QUESTIONS("Fragen", Types.QUESTION)
 }
 
+@Composable
+private fun ListRow(r: Record, sub: String, people: List<String>, open: (Record) -> Unit) {
+    val repo = LocalContext.current.repo
+    val done = Agenda.isDone(r)
+    Row(Modifier.fillMaxWidth().clickable { open(r) }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(done, { repo.edit(r.id, r.type, mapOf(K.DONE to if (it) "1" else "")) }, Modifier.testTag("check-${r.id}"))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(r[K.TITLE].ifBlank { "Ohne Titel" }, style = MaterialTheme.typography.bodyLarge, textDecoration = if (done) TextDecoration.LineThrough else null)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        People(r[K.ASSIGNEE], people)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit) {
@@ -379,51 +394,58 @@ fun ListsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
     val repo = LocalContext.current.repo
     var mine by rememberMine()
     val rows = items.filter { it.type == tab.type && (!mine || tab == ListTab.QUESTIONS || Agenda.isMine(it, repo.prefs.myName)) }
+    val byId = remember(items) { items.associateBy { it.id } }
+    val names = remember(items) { people(items) }
+    val sections = when (tab) {
+        ListTab.SHOPPING -> Lists.shopping(rows, t)
+        ListTab.TASKS -> Lists.tasks(rows, t, LocalDate.now())
+        ListTab.QUESTIONS -> Lists.questions(rows, byId)
+    }
+    // Gemerkt wird, was vom Ausgangszustand abweicht.
+    var toggled by rememberSaveable { mutableStateOf(emptyList<String>()) }
     Box(Modifier.fillMaxSize()) {
         Column {
             PrimaryTabRow(tab.ordinal) {
                 ListTab.entries.forEach { l -> Tab(l == tab, { tab = l }, Modifier.testTag("list-${l.name}"), text = { Text(l.label) }) }
             }
-            ScreenList {
-                if (tab == ListTab.SHOPPING) item {
-                    val all = rows.sumOf { price(it[K.PRICE]) }
-                    val done = rows.filter { it[K.DONE] == "1" }.sumOf { price(it[K.PRICE]) }
-                    Text("${rows.count { it[K.DONE] == "1" }} von ${rows.size} erledigt · Budget ${euro(all)}, davon ausgegeben ${euro(done)}",
-                        Modifier.padding(top = 12.dp).testTag("budget"))
-                }
-                if (tab == ListTab.QUESTIONS && rows.isEmpty()) item {
-                    Text("Sammelt hier Fragen für die nächste Untersuchung. Beim Termin erscheinen sie zum Abhaken.", Modifier.padding(top = 16.dp))
-                }
-                if (tab != ListTab.QUESTIONS) item { MineChip(mine) { mine = it } }
-                val groups = if (tab == ListTab.TASKS) Agenda.tasks(rows, t, LocalDate.now()).toMap()
-                else if (tab == ListTab.SHOPPING) {
-                    // Nach Zeitpunkt; Eigenes ohne Angabe steht oben.
-                    rows.groupBy { Phase.of(it[K.PHASE]) }.toList().sortedBy { it.first?.ordinal ?: -1 }
-                        .associate { (p, list) -> (p?.label ?: "Ohne Zeitpunkt") to list }
-                } else rows.groupBy { it[K.GROUP].ifBlank { "Allgemein" } }
-                groups.forEach { (g, list) ->
-                    if (g.isNotEmpty()) item("g$g") { Header(g) }
-                    items(if (tab == ListTab.TASKS) list else list.sortedWith(compareBy({ it[K.DONE] == "1" }, { it[K.PRIORITY] != "Hoch" }, { taskDue(it, t) ?: LocalDate.MAX }, { it[K.TITLE] })), { it.id }) { r ->
-                        val done = r[K.DONE] == "1"
-                        RowCard(
-                            r[K.TITLE],
-                            listOfNotNull(
-                                "Wichtig".takeIf { r[K.PRIORITY] == "Hoch" },
-                                taskDue(r, t)?.let { "Bis ${it.de()}" },
-                                r[K.ASSIGNEE].ifBlank { null },
-                                r[K.GROUP].takeIf { it.isNotBlank() && it != g && tab != ListTab.QUESTIONS },
-                                r[K.NOTE].takeIf { tab == ListTab.QUESTIONS && it.isNotBlank() },
-                                r[K.ORIGIN].ifBlank { null },
-                                price(r[K.PRICE]).takeIf { it > 0 }?.let(::euro),
-                            ).joinToString(" · "),
-                            { open(r) }, done = done,
-                            leading = {
-                                Checkbox(done, { repo.edit(r.id, r.type, mapOf(K.DONE to if (it) "1" else "")) }, Modifier.testTag("check-${r.id}"))
-                            },
-                        )
+            key(tab) { LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp)) {
+                if (tab == ListTab.QUESTIONS) {
+                    if (rows.isEmpty()) item { Text("Sammelt hier Fragen für eure Termine. Beim Termin erscheinen sie zum Abhaken.", Modifier.padding(top = 16.dp)) }
+                } else item {
+                    val total = rows.sumOf { price(it[K.PRICE]) }
+                    val spent = rows.filter(Agenda::isDone).sumOf { price(it[K.PRICE]) }
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${rows.count(Agenda::isDone)} von ${rows.size} erledigt" + if (total > 0) "\nBudget ${euro(total)}, ausgegeben ${euro(spent)}" else "",
+                            Modifier.weight(1f).testTag("budget"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MineChip(mine) { mine = it }
                     }
                 }
-            }
+                sections.forEachIndexed { n, s ->
+                    val id = "${tab.name}-${s.label}"
+                    val isOpen = s.open != (id in toggled)
+                    item("head-$n") { SectionHeader(s.label, s.rows.size, isOpen, "sec-${s.label}") { toggled = if (id in toggled) toggled - id else toggled + id } }
+                    if (isOpen) s.rows.forEachIndexed { i, r ->
+                        val group = r[K.GROUP]
+                        // Kategorien als kleine Zwischenzeile; bei Aufgaben stehen sie in der Zeile selbst.
+                        if (tab == ListTab.SHOPPING && (i == 0 || !s.rows[i - 1][K.GROUP].equals(group, true))) item("group-$n-$i") {
+                            Text(group.ifBlank { "Ohne Kategorie" }, Modifier.padding(start = 12.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        item(r.id) {
+                            val sub = listOfNotNull(
+                                "Wichtig".takeIf { r[K.PRIORITY] == "Hoch" },
+                                taskDue(r, t)?.let { "Bis ${it.de()}" },
+                                group.takeIf { it.isNotBlank() && tab != ListTab.SHOPPING && it != s.label },
+                                byId[r[K.EVENT]]?.takeIf { tab == ListTab.QUESTIONS && it[K.TITLE] != s.label }?.get(K.TITLE),
+                                r[K.NOTE].lineSequence().first().take(80).takeIf { tab == ListTab.QUESTIONS && it.isNotBlank() },
+                                r[K.ORIGIN].ifBlank { null },
+                                price(r[K.PRICE]).takeIf { it > 0 }?.let(::euro),
+                            ).joinToString(" · ")
+                            ListRow(r, sub, names, open)
+                        }
+                    }
+                    item("line-$n") { HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant) }
+                }
+            } }
         }
         AddButton { add(Editing(newId(), tab.type)) }
     }

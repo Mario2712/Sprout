@@ -88,6 +88,24 @@ object Agenda {
     fun questions(items: Collection<Record>): List<Record> =
         items.filter { it.type == Types.QUESTION && !it.deleted && !isDone(it) }.sortedWith(compareBy({ it[K.GROUP] }, { it[K.TITLE] }))
 
+    /** Fragen zu einem Termin: die ihm zugeordneten, bei Arztterminen auch alle offenen ohne eigenen Termin. */
+    fun questionsFor(items: Map<String, Record>, event: Record): List<Record> {
+        val medical = event.type == Types.EXAM || event[K.MEDICAL] == "1"
+        return items.values.filter { it.type == Types.QUESTION && !it.deleted }.mapNotNull { q ->
+            val target = items[q[K.EVENT]]?.takeIf { !it.deleted }
+            when {
+                q[K.EVENT] == event.id || target != null && sameVisit(target, event) -> 0 to q
+                isDone(q) || isDone(event) || !medical -> null
+                target == null || isDone(target) -> 1 to q
+                else -> null
+            }
+        }.sortedWith(compareBy({ it.first }, { it.second[K.GROUP] }, { it.second[K.TITLE] })).map { it.second }
+    }
+
+    /** Termine, denen man noch eine Frage zuordnen kann. */
+    fun upcoming(items: Map<String, Record>, t: Timeline, today: LocalDate): List<Record> =
+        path(items, t).filter { it.kind == Entry.Kind.EVENT && !it.done && it.date >= today }.map { it.record }
+
     private fun exam(r: Record, date: LocalDate?, items: Map<String, Record>, t: Timeline): Entry? {
         if (!Catalog.isActive(r)) return null
         if (date != null && ExamStatus.of(r[K.STATUS]) != ExamStatus.OPEN) return Entry(r, date, kind = Entry.Kind.EVENT, done = isDone(r))

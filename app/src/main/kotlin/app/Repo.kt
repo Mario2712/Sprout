@@ -78,6 +78,9 @@ class Repo(private val context: Context) {
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
+    /** Räumt Dateien weg, deren Eintrag nie gespeichert wurde. */
+    fun cleanUp() = Files.orphans(Catalog.effective(store.value), System.currentTimeMillis()).forEach { edit(it.id, Types.FILE, mapOf(K.DELETED to "1")) }
+
     /** Der neue Eintrag übernimmt die Dateien, der alte kommt in den Papierkorb. */
     fun replace(old: String, new: String) {
         val r = store.value.records[old]?.takeIf { !it.deleted } ?: return

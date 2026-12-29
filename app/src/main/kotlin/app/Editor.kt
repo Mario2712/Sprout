@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
@@ -29,7 +30,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH, PERSON, GROUP }
+private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH, PERSON, GROUP, EVENT }
 
 private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEXT, val options: List<Pair<String, String>> = emptyList(), val hint: String = "")
 
@@ -53,6 +54,7 @@ private fun required(type: String, id: String): Set<String> = when (type) {
     Types.APPOINTMENT -> setOf(K.TITLE, K.DATE)
     Types.PERIOD -> setOf(K.GROUP, K.TITLE, K.DATE, K.END)
     Types.SETTINGS -> setOf(K.EDD)
+    Types.NOTE -> emptySet()
     else -> setOf(K.TITLE)
 }
 
@@ -94,11 +96,11 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.QUESTION -> listOf(
-        Spec(K.TITLE, "Frage"), Spec(K.GROUP, "Für wen?", Kind.GROUP), Spec(K.NOTE, "Antwort", Kind.LONG), Spec(K.DONE, "Geklärt", Kind.SWITCH),
+        Spec(K.TITLE, "Frage"), Spec(K.EVENT, "Für welchen Termin?", Kind.EVENT), Spec(K.GROUP, "Für wen?", Kind.GROUP), Spec(K.NOTE, "Antwort", Kind.LONG), Spec(K.DONE, "Geklärt", Kind.SWITCH),
     )
     Types.NAME -> listOf(Spec(K.TITLE, "Name"), Spec(K.NOTE, "Notiz", Kind.LONG))
     Types.SETTINGS -> listOf(Spec(K.EDD, "Errechneter Geburtstermin", Kind.DATE), Spec(K.BIRTH, "Geburtsdatum (nach der Geburt)", Kind.DATE))
-    else -> listOf(Spec(K.TITLE, "Titel"), Spec(K.NOTE, "Text", Kind.LONG))
+    else -> listOf(Spec(K.TITLE, "Titel", hint = "Leer = Beginn des Textes"), Spec(K.NOTE, "Text", Kind.LONG), Spec(K.GROUP, "Kategorie", Kind.GROUP))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,26 +110,43 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     val record = items[e.id]
     val specs = remember(e) { specs(e.type, e.id) }
     // Regeln wie „E-56“ als Datum zeigen; gespeichert wird nur, was sich gegenüber dieser Anzeige ändert.
-    var initial by remember(e) { mutableStateOf(
+    val initial = remember(e) {
         specs.associate { s ->
             val v = record?.get(s.key).orEmpty()
             s.key to if (s.key == K.DUE && v.isNotBlank()) t.due(v)?.toString().orEmpty() else v
-        },
-    ) }
+        }
+    }
     var values by rememberSaveable(e.id) { mutableStateOf(HashMap(initial + e.preset)) }
     var error by remember { mutableStateOf("") }
+    var attempts by remember { mutableIntStateOf(0) }
+    val scrollState = rememberScrollState()
+    // Die Meldung steht oben: dorthin springen, sonst sieht es aus, als passiere nichts.
+    LaunchedEffect(attempts) { if (error.isNotEmpty()) scrollState.animateScrollTo(0) }
+    var question by rememberSaveable(e.id) { mutableStateOf("") }
+    // Dateien lassen sich schon vor dem Speichern anhängen.
+    val newFiles = if (record == null) Files.of(items, e.id) else emptyList()
     var askDiscard by remember { mutableStateOf(false) }
     val groups = remember(items, e.type) { Suggest.groups(items, e.type) }
     val changes = values.filter { (k, v) -> v != initial[k] }
-    val back = { if (changes.isEmpty() || record == null && changes == e.preset && !(e.type == Types.APPOINTMENT && K.TITLE in e.preset)) close() else askDiscard = true }
+    val back = { if (newFiles.isEmpty() && question.isBlank() && (changes.isEmpty() || record == null && changes == e.preset && !(e.type == Types.APPOINTMENT && K.TITLE in e.preset))) close() else askDiscard = true }
     BackHandler { back() }
 
-    fun save(stay: Boolean = false) {
+    fun discard() {
+        newFiles.forEach { context.repo.edit(it.id, Types.FILE, mapOf(K.DELETED to "1")) }
+        close()
+    }
+
+    fun save() {
+        attempts++
         val out = changes.toMutableMap()
         if (specs.any { it.kind == Kind.GROUP }) out[K.GROUP]?.let { out[K.GROUP] = Suggest.group(groups, it) }
         // Die Art reicht als Bezeichnung.
         if (e.type == Types.PERIOD && values[K.TITLE].isNullOrBlank() && !values[K.GROUP].isNullOrBlank()) out[K.TITLE] = values.getValue(K.GROUP)
-        if (specs.any { it.key == K.TITLE } && (out[K.TITLE] ?: values[K.TITLE]).isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
+        if (e.type == Types.NOTE && values[K.TITLE].isNullOrBlank()) {
+            val text = values[K.NOTE].orEmpty().lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+            if (text != null || newFiles.isNotEmpty() || record != null) out[K.TITLE] = text?.take(60) ?: "Notiz vom ${LocalDate.now().de()}"
+        }
+        if (specs.any { it.key == K.TITLE } && (out[K.TITLE] ?: values[K.TITLE]).isNullOrBlank()) { error = if (e.type == Types.NOTE) "Bitte einen Titel oder Text eingeben." else "Bitte einen Titel eingeben."; return }
         if (e.type == Types.APPOINTMENT && values[K.DATE].isNullOrBlank()) { error = "Bitte ein Datum wählen."; return }
         if (e.type == Types.PERIOD) {
             val (from, to) = values[K.DATE].orEmpty() to values[K.END].orEmpty()
@@ -140,11 +159,8 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
         if (e.type == Types.EXAM && Catalog.exam(e.id)?.optional == true && out[K.STATUS].orEmpty() != "") out[K.ACTIVE] = "1"
         if (out.isNotEmpty()) context.repo.edit(e.id, e.type, out)
         if (e.replaces.isNotEmpty()) context.repo.replace(e.replaces, e.id)
-        if (stay) {
-            values = HashMap(values + out)
-            initial = values
-            error = ""
-        } else close()
+        if (question.isNotBlank()) context.repo.edit(newId(), Types.QUESTION, mapOf(K.TITLE to question.trim(), K.EVENT to e.id))
+        close()
     }
 
     Scaffold(
@@ -162,7 +178,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).consumeWindowInsets(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(pad).consumeWindowInsets(pad).imePadding().verticalScroll(scrollState).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -171,28 +187,32 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
                 if (def.kbg) Text("Voraussetzung für das Kinderbetreuungsgeld in voller Höhe.", color = MaterialTheme.colorScheme.primary)
                 if (def.info.isNotEmpty()) Text(def.info)
             }
-            val shown = specs.filter { it.key != K.DONE || record != null }
+            // Das alte Textfeld für Fragen nur noch, wenn schon etwas drinsteht: Fragen sind jetzt eigene Einträge.
+            val shown = specs.filter { (it.key != K.DONE || record != null) && (it.key != K.QUESTIONS || initial[it.key].orEmpty().isNotBlank()) }
             val required = remember(e) { required(e.type, e.id) }
             val current = Record(e.id, e.type, (record?.fields.orEmpty()) + values.mapValues { Field(it.value, 0) })
             shown.forEachIndexed { i, s -> key(s.key) {
                 // Die Pflichtfelder stehen immer vorne.
                 if (s.key !in required && (i == 0 || shown[i - 1].key in required)) OptionalHeader(if (i == 0) "Alle Angaben sind optional" else "Optional")
-                FieldInput(s, values[s.key].orEmpty(), groups) { v -> values = HashMap(values + (s.key to v)) }
-                if (s.key == K.DOCTOR || s.key == K.PLACE) Suggestions(s.key, values[s.key].orEmpty(), remember(items, values, s.key) { Suggest.values(items, current, s.key) }) { v ->
-                    val chosen = current.copy(fields = current.fields + (s.key to Field(v, 0)))
-                    val place = if (s.key == K.DOCTOR && values[K.PLACE].isNullOrBlank()) Suggest.place(items, chosen) else null
+                FieldInput(s, values[s.key].orEmpty(), groups, items, t) { v ->
+                    // Bekannter Name, noch kein Ort: gleich ausfüllen.
+                    val place = if (s.key == K.DOCTOR && values[K.PLACE].isNullOrBlank()) Suggest.place(items, current.copy(fields = current.fields + (K.DOCTOR to Field(v, 0)))) else null
                     values = HashMap(values + (s.key to v) + listOfNotNull(place?.let { K.PLACE to it }))
+                }
+                if (s.key == K.DOCTOR) Suggestions(s.key, values[s.key].orEmpty(), remember(items, values) { Suggest.values(items, current, s.key) }) { v ->
+                    // Der Ort wandert mit, außer er wurde von Hand gesetzt.
+                    val own = values[K.PLACE].orEmpty()
+                    val place = Suggest.place(items, current.copy(fields = current.fields + (K.DOCTOR to Field(v, 0))))
+                    val auto = own.isBlank() || own == Suggest.place(items, current)
+                    values = HashMap(values + (K.DOCTOR to v) + if (auto) mapOf(K.PLACE to place.orEmpty()) else emptyMap<String, String>())
                 }
             } }
             LiveChecks(e, record, values, items, t)
-            if (e.type == Types.APPOINTMENT || e.type == Types.EXAM && Agenda.isDone(record ?: Record(e.id, e.type)).not()) Questions(items)
+            if (e.type == Types.APPOINTMENT || e.type == Types.EXAM) Questions(items, current, question) { question = it }
             if (e.type != Types.PERIOD && values[K.DATE].orEmpty().isNotEmpty()) {
                 OutlinedButton({ addToCalendar(context, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty(), values) }) { Text("In den Google Kalender übernehmen") }
             }
-            if (e.type in WITH_FILES) {
-                if (record == null) OutlinedButton({ save(stay = true) }, Modifier.testTag("save-files")) { Text("Speichern und Fotos oder PDFs anhängen") }
-                else Attachments(e.id, record[K.TITLE])
-            }
+            if (e.type in WITH_FILES) Attachments(e.id, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty())
             if (e.type == Types.TASK && record != null && Catalog.base[e.id] == null) TextButton({
                 switch(Editing(newId(), Types.APPOINTMENT, Agenda.asAppointment(values), e.id))
             }, Modifier.testTag("to-appointment")) { Text("In einen Termin umwandeln") }
@@ -204,7 +224,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     if (askDiscard) AlertDialog(
         { askDiscard = false },
         confirmButton = { TextButton({ askDiscard = false; save() }) { Text("Speichern") } },
-        dismissButton = { TextButton(close) { Text("Verwerfen") } },
+        dismissButton = { TextButton(::discard) { Text("Verwerfen") } },
         title = { Text("Änderungen speichern?") },
     )
 }
@@ -269,20 +289,24 @@ private fun LiveChecks(e: Editing, record: Record?, values: Map<String, String>,
     }
 }
 
-/** Die gesammelten offenen Fragen, beim Termin gleich zum Abhaken. */
+/** Fragen zu diesem Termin zum Abhaken. Eine neue gehört gleich zu ihm. */
 @Composable
-private fun Questions(items: Map<String, Record>) {
+private fun Questions(items: Map<String, Record>, event: Record, draft: String, setDraft: (String) -> Unit) {
     val repo = LocalContext.current.repo
-    // Abgehakte bleiben stehen, solange der Termin offen ist.
-    val ids = remember { Agenda.questions(items.values).map { it.id } }
-    if (ids.isEmpty()) return
-    Text("Offene Fragen", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-    ids.mapNotNull { items[it] }.forEach { q ->
+    // Eben Abgehaktes bleibt stehen, bis der Termin geschlossen wird.
+    var seen by remember { mutableStateOf(emptyList<String>()) }
+    val ids = (seen + Agenda.questionsFor(items, event).map { it.id }).distinct()
+    SideEffect { if (ids != seen) seen = ids }
+    Text("Fragen zum Termin", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    ids.mapNotNull { items[it] }.filter { !it.deleted }.forEach { q ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(q[K.DONE] == "1", { repo.edit(q.id, q.type, mapOf(K.DONE to if (it) "1" else "")) }, Modifier.testTag("question-${q.id}"))
             Text(listOf(q[K.GROUP], q[K.TITLE]).filter { it.isNotBlank() }.joinToString(": "))
         }
     }
+    OutlinedTextField(draft, setDraft, Modifier.fillMaxWidth().testTag("new-event-question"), label = { Text("Frage hinzufügen") }, trailingIcon = {
+        IconButton({ repo.edit(newId(), Types.QUESTION, mapOf(K.TITLE to draft.trim(), K.EVENT to event.id)); setDraft("") }, enabled = draft.isNotBlank()) { Icon(Icons.Default.Add, "Frage hinzufügen") }
+    })
 }
 
 private val WITH_FILES = setOf(Types.EXAM, Types.APPOINTMENT, Types.SHOPPING, Types.TASK, Types.NOTE, Types.PERIOD)
@@ -310,7 +334,7 @@ fun Context.tryStart(i: Intent) {
 }
 
 @Composable
-private fun FieldInput(s: Spec, value: String, groups: List<String>, set: (String) -> Unit) {
+private fun FieldInput(s: Spec, value: String, groups: List<String>, items: Map<String, Record>, t: Timeline, set: (String) -> Unit) {
     val context = LocalContext.current
     val tag = Modifier.fillMaxWidth().testTag("field-${s.key}")
     when (s.kind) {
@@ -322,6 +346,11 @@ private fun FieldInput(s: Spec, value: String, groups: List<String>, set: (Strin
             DateDialog(value, dismiss) { set(it); dismiss() }
         }
         Kind.TIME -> PickerField(s.label, value, { set("") }, tag) { dismiss -> TimeDialog(value, dismiss) { set(it); dismiss() } }
+        Kind.EVENT -> {
+            val events = remember(items) { Agenda.upcoming(items, t, LocalDate.now()) }
+            val all = (events + listOfNotNull(items[value]?.takeIf { v -> !v.deleted && events.none { it.id == v.id } })).map { it.id to listOfNotNull(it.date()?.de(), it[K.TITLE]).joinToString(" · ") }
+            ChoiceField(s.label, listOf("" to "Nächster Arzttermin") + all, if (all.any { it.first == value }) value else "", tag, set)
+        }
         Kind.GROUP -> ComboField(s.label, groups, value, tag, set)
         Kind.CHOICE -> ChoiceField(s.label, s.options, value, tag, set)
         Kind.PERSON -> {

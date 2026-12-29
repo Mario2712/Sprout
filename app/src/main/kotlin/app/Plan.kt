@@ -88,19 +88,25 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
     val base = t.birth ?: t.edd
     val zoom = axis.span < OVERVIEW
 
+    val all = remember(items, t) { Gantt.bars(items, t, LocalDate.MIN, LocalDate.MAX) }
+    // Von 0+0 bis zum letzten Eintrag
+    val limits = remember(all, axis, t) {
+        val from = axis.day(t.lmp)
+        from..maxOf(from, all.values.flatten().maxOfOrNull { axis.day(it.to) - OVERVIEW / 2 } ?: from)
+    }
     val scroll = rememberScrollableState { dx ->
         val before = axis.origin
-        axis.origin = (before - dx / width * axis.span).coerceIn(-800f, 2600f)
+        axis.origin = (before - dx / width * axis.span).coerceIn(limits)
         (before - axis.origin) / axis.span * width
     }
     fun moveTo(m: YearMonth) {
         scope.launch {
-            scroll.animateScrollBy((axis.origin - axis.day(m.atDay(1))) / axis.span * width)
-            axis.origin = axis.day(m.atDay(1))
+            val target = axis.day(m.atDay(1)).coerceIn(limits)
+            scroll.animateScrollBy((axis.origin - target) / axis.span * width)
+            axis.origin = target
         }
     }
 
-    val all = remember(items, t) { Gantt.bars(items, t, LocalDate.MIN, LocalDate.MAX) }
     // Während des Schiebens fällt keine Zeile weg, erst danach wird aufgeräumt.
     var kept by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(all) {
@@ -134,10 +140,10 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
 
     Column(Modifier.fillMaxSize().scrollable(scroll, Orientation.Horizontal).testTag("gantt")) {
         AxisHeader(axis, today, zoom, ::moveTo) {
-            axis.origin = axis.day(axis.month.atDay(1)); axis.span = OVERVIEW
+            axis.origin = axis.day(axis.month.atDay(1)).coerceIn(limits); axis.span = OVERVIEW
         }
         Column(Modifier.padding(horizontal = 16.dp).onSizeChanged { width = it.width.coerceAtLeast(1) }.testTag("axis")) {
-            Ticks(axis, ticks, zoom) { m -> axis.span = m.lengthOfMonth().toFloat(); axis.origin = axis.day(m.atDay(1)) }
+            Ticks(axis, ticks, zoom) { m -> axis.span = m.lengthOfMonth().toFloat(); axis.origin = axis.day(m.atDay(1)).coerceIn(limits) }
             Markers(axis, listOf(
                 Triple(today, "Heute", scheme.onSurface), Triple(base, (if (t.birth == null) "Termin " else "Geburt ") + base.short(), scheme.primary),
             ))

@@ -36,7 +36,8 @@ Status: **Entwurf, wartet auf Freigabe**
 - **Besorgungen:** Kategorie, Zuständigkeit, Priorität, Preis, Link, Herkunft, Budgetsumme.
 - **Vorlagen:** Erstausstattung, Kliniktasche, Behördenwege; alle änderbar.
 - **Zeiträume:** Mutterschutz, Papamonat, Karenz je Person, in der Liste „Karenz“ und im Kalender.
-- **Fragen:** laufend sammeln, beim Termin erscheinen die offenen zum Abhaken.
+- **Fragen:** laufend sammeln und einem Termin zuordnen; ohne Zuordnung erscheinen sie beim nächsten Arzttermin zum Abhaken.
+- **Babynamen:** Ideen sammeln, jede Person markiert Favoriten. **Notizen und Dokumente:** alles ohne eigenen Termin, auch Fotos und PDFs.
 - **Import:** Einträge aus einer JSON-Datei (Format: `Import.kt`), mit Vorschau. Eigene Eingaben haben Vorrang.
   Persönliche Importdateien gehören nicht ins Repo.
 - **Export:** alle Einträge, Fotos und PDFs in einer ZIP-Datei (Format: `Backup.kt`), unverschlüsselt. Übernahme in den

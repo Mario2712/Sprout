@@ -70,20 +70,62 @@ fun AkteScreen(items: Map<String, Record>, open: (Record) -> Unit, go: (Screen) 
         item { AkteRow(Icons.Default.Favorite, "Untersuchungen und Impfungen", "Alle, auch die erledigten", Screen.CARE, go) }
         item { AkteRow(Icons.Default.DateRange, "Karenz und Geld", "Mutterschutz, Papamonat, Karenz, Behörden", Screen.LEAVE, go) }
         item { AkteRow(Icons.Default.Call, "Kontakte und Notfall", "Ordination, Hebamme, Klinik, Notrufe", Screen.EMERGENCY, go) }
-        item { AkteRow(Icons.AutoMirrored.Filled.List, "Notizen", count(Types.NOTE), Screen.NOTES, go) }
-        item { AkteRow(Icons.Default.Star, "Namensliste", count(Types.NAME), Screen.NAMES, go) }
+        item { AkteRow(Icons.AutoMirrored.Filled.List, "Notizen und Dokumente", items.values.count { it.type == Types.NOTE && !it.deleted }.let { if (it == 0) "Alles ohne eigenen Termin, auch Fotos und PDFs" else count(Types.NOTE) }, Screen.NOTES, go) }
+        item { AkteRow(Icons.Default.Star, "Babynamen", items.values.count { it.type == Types.NAME && !it.deleted }.let { if (it == 0) "Ideen sammeln und Favoriten markieren" else if (it == 1) "1 Name" else "$it Namen" }, Screen.NAMES, go) }
     }
 }
 
-/** Einfache Liste für Notizen und Namen. */
 @Composable
-fun SimpleList(items: Map<String, Record>, type: String, empty: String, open: (Record) -> Unit, add: (Editing) -> Unit) = Box(Modifier.fillMaxSize()) {
-    val rows = items.values.filter { it.type == type && !it.deleted }.sortedBy { it[K.TITLE].lowercase() }
-    ScreenList {
-        if (rows.isEmpty()) item { Text(empty, Modifier.padding(top = 16.dp)) }
-        items(rows, { it.id }) { RowCard(it[K.TITLE], it[K.NOTE].take(120), { open(it) }) }
+fun NotesScreen(items: Map<String, Record>, open: (Record) -> Unit, add: (Editing) -> Unit) = Box(Modifier.fillMaxSize()) {
+    val groups = remember(items) {
+        items.values.filter { it.type == Types.NOTE && !it.deleted }.sortedBy { it[K.TITLE].lowercase() }
+            .groupBy { it[K.GROUP].trim() }.toList().sortedBy { Search.plain(it.first).ifEmpty { "\uFFFF" } }
     }
-    AddButton { add(Editing(newId(), type)) }
+    ScreenList {
+        if (groups.isEmpty()) item {
+            Text("Für alles, was zu keinem Termin und keiner Aufgabe gehört, z. B. Geburtsplan, Versicherung oder eine Kopie des Eltern-Kind-Passes. Mit Text, Fotos und PDFs.", Modifier.padding(top = 16.dp))
+        }
+        groups.forEach { (g, rows) ->
+            if (groups.size > 1 || g.isNotEmpty()) item("g-$g") { Header(g.ifEmpty { "Ohne Kategorie" }) }
+            items(rows, { it.id }) { r ->
+                val files = Files.of(items, r.id)
+                val first = files.firstOrNull()
+                val count = if (files.isEmpty()) "" else if (files.size == 1) "1 Datei" else "${files.size} Dateien"
+                RowCard(r[K.TITLE], listOf(r[K.NOTE].take(120), count).filter { it.isNotBlank() }.joinToString("\n"), { open(r) },
+                    leading = if (first == null) null else ({ Thumb(first, Modifier.padding(end = 8.dp).size(56.dp)) { open(r) } }))
+            }
+        }
+    }
+    AddButton { add(Editing(newId(), Types.NOTE)) }
+}
+
+/** Ideen sammeln; jede Person markiert ihre Favoriten. */
+@Composable
+fun NamesScreen(items: Map<String, Record>, open: (Record) -> Unit) {
+    val repo = LocalContext.current.repo
+    val me = repo.prefs.myName
+    val rows = items.values.filter { it.type == Types.NAME && !it.deleted }.sortedBy { it[K.TITLE].lowercase() }
+    var name by rememberSaveable { mutableStateOf("") }
+    val exists = rows.any { it[K.TITLE].trim().equals(name.trim(), true) }
+    fun save() { if (name.isNotBlank() && !exists) { repo.edit(newId(), Types.NAME, mapOf(K.TITLE to name.trim()) + Lists.like(me, true)); name = "" } }
+    ScreenList {
+        item("new") {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("new-name"), label = { Text("Neuer Name") }, singleLine = true,
+                supportingText = { Text(if (exists && name.isNotBlank()) "Steht schon auf der Liste." else "Sammelt Ideen und markiert mit dem Herz, was euch gefällt.") },
+                trailingIcon = { IconButton(::save, enabled = name.isNotBlank() && !exists) { Icon(Icons.Default.Add, "Name hinzufügen") } })
+        }
+        rows.groupBy { Lists.likes(it).size.coerceAtMost(2) }.toSortedMap(reverseOrder()).forEach { (n, list) ->
+            item("h$n") { Header(when (n) { 2 -> "Gefällt euch beiden"; 1 -> "Gefällt einer Person"; else -> "Weitere Ideen" }) }
+            items(list, { it.id }) { r ->
+                val likes = Lists.likes(r)
+                RowCard(r[K.TITLE], listOf(if (likes.size == 1) likes.single() else "", r[K.NOTE]).filter { it.isNotBlank() }.joinToString(" · "), { open(r) }, leading = {
+                    IconToggleButton(me in likes, { repo.edit(r.id, Types.NAME, Lists.like(me, it)) }, Modifier.testTag("like-${r[K.TITLE]}")) {
+                        Icon(if (me in likes) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Gefällt mir", tint = MaterialTheme.colorScheme.primary)
+                    }
+                })
+            }
+        }
+    }
 }
 
 private fun typeLabel(r: Record) = when (r.type) {

@@ -3,7 +3,7 @@ package at.sprout.core
 import java.text.Normalizer
 
 object Search {
-    private val HIDDEN = setOf(K.DELETED, K.STATUS, K.DONE, K.ACTIVE, K.PARENT, K.PATH, K.SIZE, K.UPLOADED, K.REMOVED, K.PHASE, K.DUE, K.MEDICAL)
+    private val HIDDEN = setOf(K.DELETED, K.STATUS, K.DONE, K.ACTIVE, K.PARENT, K.PATH, K.SIZE, K.UPLOADED, K.REMOVED, K.PHASE, K.DUE, K.MEDICAL, K.EVENT)
 
     fun plain(s: String): String = Normalizer.normalize(s.lowercase().replace("ß", "ss"), Normalizer.Form.NFD).filter { it.category != CharCategory.NON_SPACING_MARK }
 

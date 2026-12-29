@@ -155,7 +155,7 @@ private fun rememberPreview(id: String, maxPixels: Int): ImageBitmap? {
 }
 
 @Composable
-private fun Thumb(r: Record, modifier: Modifier, onClick: () -> Unit) {
+fun Thumb(r: Record, modifier: Modifier, onClick: () -> Unit) {
     val image = rememberPreview(r.id, 300)
     Box(
         modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -207,7 +207,7 @@ fun Attachments(parent: String, title: String) {
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addAll(it) }
     fun start(f: () -> Unit) { runCatching(f).onFailure { message = "Keine passende App gefunden." } }
 
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("attach-$parent"), Arrangement.spacedBy(8.dp)) {
         Text("Fotos und PDFs (${files.size} von ${Files.MAX_PER_ENTRY})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         if (files.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             files.forEach { r -> key(r.id) { Thumb(r, Modifier.size(104.dp)) { shown = r.id } } }

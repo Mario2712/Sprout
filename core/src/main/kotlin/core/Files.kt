@@ -77,6 +77,11 @@ object Files {
         return "${kind.folder}/$day $name ${id.take(8)}.${kind.ext}"
     }
 
+    /** Dateien zu einem Eintrag, der nach einem Tag noch immer nicht gespeichert wurde, etwa weil die App beendet wurde. */
+    fun orphans(items: Map<String, Record>, now: Long): List<Record> = items.values.filter { r ->
+        !r.deleted && isValid(r) && r[K.PARENT] !in items && now - (r.fields[K.PATH]?.t ?: now) > 24L * 60 * 60 * 1000
+    }
+
     /** Dateien, deren Löschung (oder die ihres Eintrags) mehr als 30 Tage her ist. */
     fun expired(records: Map<String, Record>, now: Long): List<Record> {
         fun gone(r: Record?) = r?.fields?.get(K.DELETED)?.let { it.v == "1" && now - it.t > Merge.TRASH_MILLIS } == true

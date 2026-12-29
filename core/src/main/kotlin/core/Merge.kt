@@ -48,7 +48,7 @@ object Merge {
     fun changedByOthers(before: Store, after: Store, me: String): List<Record> {
         val shown = Catalog.effective(after)
         return after.records.values.filter { r ->
-            r.type != Types.FILE || r[K.UPLOADED] == "1" && r[K.REMOVED] != "1"
+            r.type != Types.FILE || r[K.UPLOADED] == "1" && r[K.REMOVED] != "1" && r[K.PARENT] in shown
         }.filter { r ->
             val old = before.records[r.id]?.fields.orEmpty()
             r.fields.any { (k, f) -> f.by != me && old[k] != f }

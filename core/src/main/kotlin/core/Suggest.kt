@@ -31,7 +31,11 @@ object Suggest {
             else -> setOf(type)
         }
         val used = items.values.filter { it.type in types && !it.deleted }.map { it[K.GROUP].trim() }
-        val fixed = if (type == Types.QUESTION || type == Types.CONTACT) roles else emptyList()
+        val fixed = when (type) {
+            Types.QUESTION, Types.CONTACT -> roles
+            Types.NOTE -> listOf("Dokumente", "Geburt", "Versicherung")
+            else -> emptyList()
+        }
         return (used + fixed).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { Search.plain(it) }
     }
 

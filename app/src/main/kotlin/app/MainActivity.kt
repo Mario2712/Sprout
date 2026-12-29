@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        repo.cleanUp()
         ReminderScheduler.run(this)
         if (repo.prefs.refreshToken != null) Work.syncSoon(this, 0)
     }
@@ -168,8 +169,8 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
                 Screen.CARE -> Overlay("Untersuchungen und Impfungen", close) { ExamsScreen(visible, timeline, open, add) }
                 Screen.LEAVE -> Overlay("Karenz und Geld", close) { LeaveScreen(items, timeline, open, add) }
                 Screen.CHECKS -> Overlay("Hinweise", close) { ChecksScreen(items, timeline, open) { screen = Screen.LEAVE } }
-                Screen.NOTES -> Overlay("Notizen", close) { SimpleList(items, Types.NOTE, "Noch keine Notizen.", open, add) }
-                Screen.NAMES -> Overlay("Namensliste", close) { SimpleList(items, Types.NAME, "Noch keine Namen gesammelt.", open, add) }
+                Screen.NOTES -> Overlay("Notizen und Dokumente", close) { NotesScreen(items, open, add) }
+                Screen.NAMES -> Overlay("Babynamen", close) { NamesScreen(items, open) }
             }
         }
         return
