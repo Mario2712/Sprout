@@ -239,7 +239,7 @@ private fun MonthView(items: List<Record>, t: Timeline, today: LocalDate, select
         val periods = items.filter { r -> r.type == Types.PERIOD && r.date()?.let { selected >= it && selected <= (Agenda.end(r) ?: it) } == true }
         val tasks = due[selected].orEmpty().sortedBy { it[K.TITLE] }
         if (list.isEmpty() && periods.isEmpty() && tasks.isEmpty()) item { Text("Nichts eingetragen") }
-        items(list, { it.id }) { RowCard(it[K.TITLE], eventText(it), { open(it) }) }
+        items(list, { it.id }) { RowCard(it[K.TITLE], listOf(eventText(it), it[K.GROUP]).filter(String::isNotBlank).joinToString(" · "), { open(it) }) }
         items(tasks, { it.id }) { r ->
             RowCard(r[K.TITLE], listOf(if (r.type == Types.TASK) "Aufgabe, fällig" else "Besorgung, fällig", r[K.ASSIGNEE]).filter { it.isNotBlank() }.joinToString(" · "), { open(r) }, done = Agenda.isDone(r))
         }

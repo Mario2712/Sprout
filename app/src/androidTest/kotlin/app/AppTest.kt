@@ -134,13 +134,20 @@ class UiTest {
         ui.onNodeWithTag("new").performClick()
         ui.onNodeWithTag("new-task").performClick()
         ui.onNodeWithTag("field-title").performTextInput("BBB Aufgabe")
-        ui.onNodeWithTag("field-due").performClick()
+        // Kategorie: vorhandene auswählen, dann eine neue eintippen
+        ui.onNodeWithTag("field-group").performScrollTo().performClick()
+        ui.onNodeWithTag("group-Kliniktasche").performScrollTo().performClick()
+        ui.onNodeWithTag("field-group").assertTextContains("Kliniktasche")
+        ui.onNodeWithTag("field-group").performTextReplacement("Ausflüge")
+        ui.onNodeWithTag("new-group").performClick()
+        ui.onNodeWithTag("field-due").performScrollTo().performClick()
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithTag("field-assignee").performScrollTo().performClick()
         ui.onNodeWithText("Beide").performClick()
         ui.onNodeWithTag("save").performClick()
         val task = context.repo.store.value.records.values.single { it[K.TITLE] == "BBB Aufgabe" }
         assertEquals("Beide", task[K.ASSIGNEE])
+        assertEquals("Ausflüge", task[K.GROUP])
         // Mehr als vier offene Aufgaben: erst nach „Alle ansehen“ steht jede da
         scrollTo(hasTestTag("show-all")).performClick()
         scrollTo(hasTestTag("todo-${task.id}")).performClick()
@@ -382,6 +389,9 @@ class ScreenshotTest {
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("vaccines").performClick(); shot("impfungen")
         ui.onNodeWithTag("tab-LISTS").performClick(); shot("listen"); ui.onNodeWithTag("list-TASKS").performClick(); shot("aufgaben")
+        ui.onNodeWithTag("add").performClick(); ui.onNodeWithTag("field-group").performClick(); shot("kategorie")
+        ui.onNodeWithTag("group-Kliniktasche").performClick()
+        ui.onNodeWithContentDescription("Zurück").performClick(); ui.onNodeWithText("Verwerfen").performClick()
         val file = """{"sproutImport":1,"entries":[
             {"id":"p1","type":"period","fields":{"title":"Karenz","assignee":"Mama","date":"${today.minusDays(5)}","end":"${today.plusDays(200)}","note":"Notiz dazu"}},
             {"id":"p2","type":"period","fields":{"title":"Papamonat","assignee":"Papa","date":"${today.plusDays(30)}","end":"${today.plusDays(60)}"}},

@@ -77,7 +77,7 @@ object Agenda {
 
     /** Eine Aufgabe zu einem festen Zeitpunkt ist eigentlich ein Termin. */
     fun asAppointment(v: Map<String, String>): Map<String, String> = mapOf(
-        K.TITLE to v[K.TITLE], K.DATE to v[K.DUE], K.COMPANION to v[K.ASSIGNEE], K.NOTE to v[K.NOTE], K.LINK to v[K.LINK], K.DONE to v[K.DONE],
+        K.TITLE to v[K.TITLE], K.DATE to v[K.DUE], K.COMPANION to v[K.ASSIGNEE], K.NOTE to v[K.NOTE], K.LINK to v[K.LINK], K.DONE to v[K.DONE], K.GROUP to v[K.GROUP],
     ).mapNotNull { (k, x) -> x?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
 
     /** Offene Fragen für Ordination oder Hebamme. */

@@ -21,6 +21,23 @@ object Suggest {
         return (own + used + contacts).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
     }
 
+    private val roles = listOf("Frauenärztin", "Geburtsklinik", "Hausärztin", "Hebamme", "Kinderarzt/-ärztin")
+
+    /** Vorhandene Kategorien. Termine und Aufgaben teilen sie sich, Fragen gelten Kontakten oder deren Rolle. */
+    fun groups(items: Map<String, Record>, type: String): List<String> {
+        val types = when (type) {
+            Types.TASK, Types.APPOINTMENT -> setOf(Types.TASK, Types.APPOINTMENT)
+            Types.QUESTION -> setOf(Types.QUESTION, Types.CONTACT)
+            else -> setOf(type)
+        }
+        val used = items.values.filter { it.type in types && !it.deleted }.map { it[K.GROUP].trim() }
+        val fixed = if (type == Types.QUESTION || type == Types.CONTACT) roles else emptyList()
+        return (used + fixed).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sortedBy { Search.plain(it) }
+    }
+
+    /** „kliniktasche “ meint die vorhandene „Kliniktasche“. */
+    fun group(existing: List<String>, typed: String): String = typed.trim().let { t -> existing.firstOrNull { it.equals(t, true) } ?: t }
+
     /** Ort, der zuletzt zu dieser Ärztin oder diesem Arzt gehört hat, sonst die Adresse aus den Kontakten. */
     fun place(items: Map<String, Record>, r: Record): String? {
         val who = r[K.DOCTOR].trim()

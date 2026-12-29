@@ -154,6 +154,16 @@ class LeaveTest {
         assertEquals("Nebengasse", Suggest.values(i, at("Dr. Kontakt"), K.PLACE).first())
     }
 
+    @Test fun `vorhandene Kategorien`() {
+        fun Store.e(id: String, type: String, g: String, vararg f: Pair<String, String>) = Merge.edit(this, id, type, mapOf(K.TITLE to id, K.GROUP to g, *f), 3, "A")
+        val i = base.e("a", Types.APPOINTMENT, "Beratung").e("t", Types.TASK, "beratung ").e("ä", Types.TASK, "Ämter").e("x", Types.TASK, "Weg", K.DELETED to "1").e("c", Types.CONTACT, "Physiotherapie").items()
+        assertEquals(listOf("Ämter", Catalog.GROUP_OFFICE, "Beratung", Catalog.GROUP_EARLY, Catalog.GROUP_BAG), Suggest.groups(i, Types.TASK))
+        assertEquals(Suggest.groups(i, Types.TASK), Suggest.groups(i, Types.APPOINTMENT))
+        assertTrue("Schlafen" in Suggest.groups(i, Types.SHOPPING) && "Beratung" !in Suggest.groups(i, Types.SHOPPING))
+        assertTrue(Suggest.groups(i, Types.QUESTION).containsAll(listOf("Physiotherapie", "Hebamme")))
+        assertEquals("Kliniktasche", Suggest.group(Suggest.groups(i, Types.TASK), " kliniktasche")); assertEquals("Neu", Suggest.group(emptyList(), "Neu "))
+    }
+
     @Test fun `Aufgaben nach Dringlichkeit und als Termin`() {
         val today = LocalDate.of(2030, 9, 1)
         fun task(id: String, vararg f: Pair<String, String>) = Record(id, Types.TASK, mapOf(K.TITLE to id, *f).mapValues { Field(it.value, 1) })
@@ -161,7 +171,7 @@ class LeaveTest {
             task("alt", K.DUE to "2030-08-31"), task("b", K.DUE to "2030-09-07"), task("a", K.DUE to "2030-09-01"), task("bald", K.DUE to "2030-09-08")), base.t(), today)
         assertEquals(listOf("Überfällig" to listOf("alt"), "Nächste 7 Tage" to listOf("a", "b"), "Bald" to listOf("bald"), "Später" to listOf("spaet"),
             "Kliniktasche" to listOf("tasche"), "Ohne Datum" to listOf("ohne"), "Später (Liste)" to listOf("name"), "Erledigt" to listOf("fertig")), s.map { (n, l) -> n to l.map { it.id } })
-        assertEquals(mapOf(K.TITLE to "Beratung", K.DATE to "2030-09-07", K.COMPANION to BOTH), Agenda.asAppointment(mapOf(K.TITLE to "Beratung", K.DUE to "2030-09-07", K.ASSIGNEE to BOTH, K.NOTE to "", K.GROUP to "x")))
+        assertEquals(mapOf(K.TITLE to "Beratung", K.DATE to "2030-09-07", K.COMPANION to BOTH, K.GROUP to "x"), Agenda.asAppointment(mapOf(K.TITLE to "Beratung", K.DUE to "2030-09-07", K.ASSIGNEE to BOTH, K.NOTE to "", K.GROUP to "x")))
     }
 
     @Test fun `Suche findet Woerter in allen Feldern`() {

@@ -29,7 +29,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH, PERSON }
+private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH, PERSON, GROUP }
 
 private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEXT, val options: List<Pair<String, String>> = emptyList())
 
@@ -38,9 +38,9 @@ private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
 /** Was sofort sichtbar ist. Alles Übrige steht unter „Mehr Angaben“ oder ist schon ausgefüllt. */
 private val SHORT = mapOf(
     Types.EXAM to setOf(K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.DOCTOR, K.PLACE, K.COMPANION),
-    Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.PLACE, K.COMPANION),
-    Types.SHOPPING to setOf(K.TITLE, K.PHASE, K.ASSIGNEE),
-    Types.TASK to setOf(K.TITLE, K.DUE, K.ASSIGNEE),
+    Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.PLACE, K.COMPANION, K.GROUP),
+    Types.SHOPPING to setOf(K.TITLE, K.PHASE, K.GROUP, K.ASSIGNEE),
+    Types.TASK to setOf(K.TITLE, K.GROUP, K.DUE, K.ASSIGNEE),
 )
 
 private val eventSpecs = listOf(
@@ -58,20 +58,20 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         if (vaccine) add(Spec(K.VACCINE, "Impfstoff"))
         addAll(eventSpecs)
     }
-    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.LINK, "Link", Kind.LINK) + Spec(K.DONE, "Erledigt", Kind.SWITCH)
+    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.GROUP, "Kategorie", Kind.GROUP) + Spec(K.LINK, "Link", Kind.LINK) + Spec(K.DONE, "Erledigt", Kind.SWITCH)
     Types.SHOPPING -> listOf(
         Spec(K.TITLE, "Was?"), Spec(K.PHASE, "Gebraucht ab", Kind.CHOICE, listOf("" to "–") + Phase.entries.map { it.key to it.label }),
-        Spec(K.GROUP, "Kategorie"), Spec(K.PRICE, "Preis in €", Kind.MONEY),
+        Spec(K.GROUP, "Kategorie", Kind.GROUP), Spec(K.PRICE, "Preis in €", Kind.MONEY),
         Spec(K.PRIORITY, "Priorität", Kind.CHOICE, options("Hoch", "Normal", "Niedrig")), Spec(K.ASSIGNEE, "Wer kümmert sich?", Kind.PERSON),
         Spec(K.ORIGIN, "Herkunft", Kind.CHOICE, options("Neu", "Gebraucht", "Geliehen", "Geschenkt")),
         Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.LINK, "Link", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG), Spec(K.DONE, "Erledigt", Kind.SWITCH),
     )
     Types.TASK -> listOf(
-        Spec(K.TITLE, "Aufgabe"), Spec(K.GROUP, "Liste"), Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.ASSIGNEE, "Wer kümmert sich?", Kind.PERSON),
+        Spec(K.TITLE, "Aufgabe"), Spec(K.GROUP, "Kategorie", Kind.GROUP), Spec(K.DUE, "Bis wann?", Kind.DATE), Spec(K.ASSIGNEE, "Wer kümmert sich?", Kind.PERSON),
         Spec(K.NOTE, "Notiz", Kind.LONG), Spec(K.LINK, "Link", Kind.LINK), Spec(K.DONE, "Erledigt", Kind.SWITCH),
     )
     Types.CONTACT -> listOf(
-        Spec(K.TITLE, "Name"), Spec(K.GROUP, "Rolle"), Spec(K.PHONE, "Telefon", Kind.PHONE), Spec(K.PLACE, "Adresse"),
+        Spec(K.TITLE, "Name"), Spec(K.GROUP, "Rolle", Kind.GROUP), Spec(K.PHONE, "Telefon", Kind.PHONE), Spec(K.PLACE, "Adresse"),
         Spec(K.LINK, "Website", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.PERIOD -> listOf(
@@ -79,7 +79,7 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.QUESTION -> listOf(
-        Spec(K.TITLE, "Frage"), Spec(K.GROUP, "Für wen? z. B. Frauenärztin"), Spec(K.NOTE, "Antwort", Kind.LONG), Spec(K.DONE, "Geklärt", Kind.SWITCH),
+        Spec(K.TITLE, "Frage"), Spec(K.GROUP, "Für wen?", Kind.GROUP), Spec(K.NOTE, "Antwort", Kind.LONG), Spec(K.DONE, "Geklärt", Kind.SWITCH),
     )
     Types.NAME -> listOf(Spec(K.TITLE, "Name"), Spec(K.NOTE, "Notiz", Kind.LONG))
     Types.SETTINGS -> listOf(Spec(K.EDD, "Errechneter Geburtstermin", Kind.DATE), Spec(K.BIRTH, "Geburtsdatum (nach der Geburt)", Kind.DATE))
@@ -103,12 +103,14 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     var error by remember { mutableStateOf("") }
     var more by rememberSaveable(e.id) { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
+    val groups = remember(items, e.type) { Suggest.groups(items, e.type) }
     val changes = values.filter { (k, v) -> v != initial[k] }
     val back = { if (changes.isEmpty() || record == null && changes == e.preset && !(e.type == Types.APPOINTMENT && K.TITLE in e.preset)) close() else askDiscard = true }
     BackHandler { back() }
 
     fun save(stay: Boolean = false) {
         val out = changes.toMutableMap()
+        if (specs.any { it.kind == Kind.GROUP }) out[K.GROUP]?.let { out[K.GROUP] = Suggest.group(groups, it) }
         // Die Art reicht als Bezeichnung.
         if (e.type == Types.PERIOD && values[K.TITLE].isNullOrBlank() && !values[K.GROUP].isNullOrBlank()) out[K.TITLE] = values.getValue(K.GROUP)
         if (specs.any { it.key == K.TITLE } && (out[K.TITLE] ?: values[K.TITLE]).isNullOrBlank()) { error = "Bitte einen Titel eingeben."; return }
@@ -159,7 +161,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
             val shown = specs.filter { more || short == null || it.key in short || initial[it.key].orEmpty().isNotBlank() || it.key in e.preset || it.key == K.DONE && record != null }
             val current = Record(e.id, e.type, (record?.fields.orEmpty()) + values.mapValues { Field(it.value, 0) })
             shown.forEach { s ->
-                FieldInput(s, values[s.key].orEmpty()) { v -> values = HashMap(values + (s.key to v)) }
+                FieldInput(s, values[s.key].orEmpty(), groups) { v -> values = HashMap(values + (s.key to v)) }
                 if (s.key == K.DOCTOR || s.key == K.PLACE) Suggestions(s.key, values[s.key].orEmpty(), remember(items, values) { Suggest.values(items, current, s.key) }) { v ->
                     val chosen = current.copy(fields = current.fields + (s.key to Field(v, 0)))
                     val place = if (s.key == K.DOCTOR && values[K.PLACE].isNullOrBlank()) Suggest.place(items, chosen) else null
@@ -190,6 +192,29 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
         dismissButton = { TextButton(close) { Text("Verwerfen") } },
         title = { Text("Änderungen speichern?") },
     )
+}
+
+/** Liste zum Auswählen, in die man auch einen neuen Namen tippen kann. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComboField(label: String, options: List<String>, value: String, modifier: Modifier, set: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val typed = Search.plain(value.trim())
+    val known = options.any { it.equals(value.trim(), true) }
+    // Ist schon etwas ausgewählt, zeigt die Liste wieder alles.
+    val hits = if (known) options else options.filter { typed in Search.plain(it) }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        OutlinedTextField(
+            value, { set(it); open = true }, modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable), singleLine = true,
+            label = { Text(label) }, supportingText = { Text("Auswählen oder neuen Namen eintippen") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open, Modifier.menuAnchor(ExposedDropdownMenuAnchorType.SecondaryEditable).testTag("open-groups")) },
+        )
+        ExposedDropdownMenu(open, { open = false }) {
+            if (value.isNotBlank() && !known) DropdownMenuItem({ Text("Neu: „${value.trim()}“") }, { set(value.trim()); open = false }, Modifier.testTag("new-group"))
+            hits.forEach { o -> DropdownMenuItem({ Text(o) }, { set(o); open = false }, Modifier.testTag("group-$o")) }
+            if (value.isNotBlank()) DropdownMenuItem({ Text("Keine") }, { set(""); open = false })
+        }
+    }
 }
 
 /** Antippen übernimmt; beim Tippen bleiben nur passende Vorschläge stehen. */
@@ -264,7 +289,7 @@ fun Context.tryStart(i: Intent) {
 }
 
 @Composable
-private fun FieldInput(s: Spec, value: String, set: (String) -> Unit) {
+private fun FieldInput(s: Spec, value: String, groups: List<String>, set: (String) -> Unit) {
     val context = LocalContext.current
     val tag = Modifier.fillMaxWidth().testTag("field-${s.key}")
     when (s.kind) {
@@ -276,6 +301,7 @@ private fun FieldInput(s: Spec, value: String, set: (String) -> Unit) {
             DateDialog(value, dismiss) { set(it); dismiss() }
         }
         Kind.TIME -> PickerField(s.label, value, { set("") }, tag) { dismiss -> TimeDialog(value, dismiss) { set(it); dismiss() } }
+        Kind.GROUP -> ComboField(s.label, groups, value, tag, set)
         Kind.CHOICE -> ChoiceField(s.label, s.options, value, tag, set)
         Kind.PERSON -> {
             val names = remember { (people(context.repo.store.value.records.values) + context.repo.prefs.myName).filter { it.isNotBlank() }.distinct() }
