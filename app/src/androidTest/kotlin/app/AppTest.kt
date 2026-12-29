@@ -97,7 +97,31 @@ class UiTest {
         // Monat und Balkenplan zeigen sie an; ein Monat lässt sich vergrößern, eine Gruppe zuklappen
         ui.onNodeWithTag("plan-MONTH").performClick()
         scrollTo(hasText("Schwangerenuntersuchung 5")).assertExists()
+        // Wischen blättert, „Heute“ führt zurück
+        val title = java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.GERMAN)
+        val thisMonth = java.time.YearMonth.now()
+        ui.onNodeWithTag("pager").performTouchInput { swipeLeft() }
+        waitFor(hasTestTag("month-title") and hasText(thisMonth.plusMonths(1).format(title)))
+        ui.onNodeWithTag("pager").performTouchInput { swipeRight() }
+        waitFor(hasTestTag("month-title") and hasText(thisMonth.format(title)))
+        ui.onNodeWithTag("pager").performTouchInput { swipeRight() }
+        waitFor(hasTestTag("month-title") and hasText(thisMonth.minusMonths(1).format(title)))
+        ui.onNode(hasText("Heute") and hasClickAction() and !hasTestTag("tab-HOME")).performClick()
+        waitFor(hasTestTag("month-title") and hasText(thisMonth.format(title)))
+        // Zusätzlicher Arztbesuch für den gewählten Tag
+        ui.onNodeWithTag("new").performClick()
+        ui.onNodeWithTag("new-exam").performClick()
+        ui.onNodeWithTag("field-title").performTextInput("Zuckertest")
+        ui.onNodeWithTag("save").performClick()
+        val visit = context.repo.store.value.records.values.single { it[K.TITLE] == "Zuckertest" }
+        assertEquals(listOf(Types.EXAM, "${LocalDate.now()}", "booked"), listOf(visit.type, visit[K.DATE], visit[K.STATUS]))
+        scrollTo(hasText("Zuckertest")).performClick()
+        ui.onNodeWithContentDescription("In den Papierkorb").performClick()
         ui.onNodeWithTag("plan-PATH").performClick()
+        ui.onNodeWithTag("pager").performTouchInput { swipeLeft() }
+        waitFor(hasTestTag("month-${thisMonth.plusMonths(6)}"))
+        ui.onNodeWithTag("pager").performTouchInput { swipeRight() }
+        waitFor(hasTestTag("month-$thisMonth"))
         scrollTo(hasTestTag("bar-exam:su5")).assertExists()
         ui.onNodeWithTag("month-${java.time.YearMonth.now()}").performClick()
         scrollTo(hasTestTag("bar-exam:su5")).assertExists()
@@ -112,11 +136,14 @@ class UiTest {
         // Impfungen: selbst zu zahlende lassen sich ausplanen
         ui.onNodeWithTag("plan-CARE").performClick()
         ui.onNodeWithTag("vaccines").performClick()
+        scrollTo(hasTestTag("care-FIRST_YEAR")).performClick()
         scrollTo(hasText("6-fach-Impfung, 1. Dosis")).assertExists()
+        scrollTo(hasTestTag("care-CHILD")).performClick()
         scrollTo(hasText("FSME (Zecken)")).performClick()
         ui.onNodeWithTag("field-active").performClick()
         ui.onNodeWithTag("save").performClick()
         assertFalse(Catalog.isActive(Catalog.effective(context.repo.store.value)["vac:fsme"]!!))
+        scrollTo(hasTestTag("care-OFF")).performClick()
         scrollTo(hasText("FSME (Zecken)")).assertExists() // weiterhin bei den Impfungen
 
         // Notfallnummern
@@ -172,6 +199,7 @@ class UiTest {
         assertEquals(listOf(Types.APPOINTMENT, "$day", "Beide", "Hauptplatz"), listOf(moved.type, moved[K.DATE], moved[K.COMPANION], moved[K.PLACE]))
         ui.onNodeWithTag("plan-CARE").performClick()
         ui.onNodeWithTag("exams").performClick()
+        scrollTo(hasTestTag("care-FIRST_YEAR")).performClick()
         scrollTo(hasText("Kindesuntersuchung 1", substring = true)).performClick()
         ui.onNode(hasTestTag("suggest-doctor") and hasText("Dr. Test")).performScrollTo().performClick()
         ui.onNodeWithTag("field-doctor").assertTextContains("Dr. Test")
@@ -373,7 +401,7 @@ class ScreenshotTest {
         }
         val source = java.io.File(context.cacheDir, "test.jpg").apply { outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
         repeat(2) { FileImport.add(context, "exam:su3", "Test", android.net.Uri.fromFile(source)) }
-        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-CARE").performClick()
+        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-CARE").performClick(); shot("vorsorge")
         ui.onNodeWithTag("list").performScrollToNode(hasText("Schwangerenuntersuchung 3", substring = true))
         ui.onNode(hasText("Schwangerenuntersuchung 3", substring = true)).performClick()
         ui.onAllNodesWithTag("file")[0].performScrollTo(); shot("anhang")
@@ -398,7 +426,9 @@ class ScreenshotTest {
             {"id":"p2","type":"period","fields":{"title":"Papamonat","assignee":"Papa","date":"${today.plusDays(30)}","end":"${today.plusDays(60)}"}},
             {"id":"q1","type":"question","fields":{"title":"Testfrage?","group":"Frauenärztin"}}]}"""
         context.repo.import(Import.rename(Import.parse(file), mapOf("Mama" to "Anna", "Papa" to "Ben")))
-        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-PATH").performClick(); shot("zeitstrahl")
+        ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-MONTH").performClick(); ui.onNodeWithTag("new").performClick(); shot("plus")
+        ui.onNodeWithTag("new-task").performClick(); ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("plan-PATH").performClick(); shot("zeitstrahl")
         ui.onNodeWithTag("month-${java.time.YearMonth.from(today.plusMonths(1))}").performClick(); shot("monat")
         ui.onNodeWithTag("search").performClick(); ui.onNodeWithTag("query").performTextInput("untersuchung"); shot("suche")
         ui.onNodeWithContentDescription("Zurück").performClick()

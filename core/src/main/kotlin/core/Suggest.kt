@@ -7,7 +7,7 @@ object Suggest {
     }
 
     /** z. B. „exam:su“ für alle Schwangerenuntersuchungen; eigene Termine nach Titel */
-    private fun category(r: Record) = if (r.type == Types.EXAM) r.id.trimEnd { it.isDigit() } else r[K.TITLE].trim().lowercase()
+    private fun category(r: Record) = if (Catalog.exam(r.id) != null) r.id.trimEnd { it.isDigit() } else r[K.TITLE].trim().lowercase()
 
     /** Zuerst die gleiche Art von Untersuchung, dann derselbe Abschnitt (Schwangerschaft oder Kind), dann das Neueste. */
     fun values(items: Map<String, Record>, r: Record, key: String): List<String> {

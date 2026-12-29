@@ -6,12 +6,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import at.sprout.core.*
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -104,7 +109,7 @@ fun taskDue(r: Record, t: Timeline): LocalDate? = r[K.DUE].takeIf { it.isNotBlan
 // ---------- Vorsorge ----------
 
 @Composable
-fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit) {
+fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (Editing) -> Unit) = Box(Modifier.fillMaxSize()) {
     var vaccines by rememberSaveable { mutableStateOf(false) }
     Column {
         Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
@@ -113,53 +118,62 @@ fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit) {
         }
         key(vaccines) { ExamList(items, t, vaccines, open) }
     }
+    if (!vaccines) AddButton { add(Editing(newId(), Types.EXAM)) }
 }
 
 @Composable
 private fun ExamList(items: List<Record>, t: Timeline, vaccines: Boolean, open: (Record) -> Unit) {
-    val byId = items.associateBy { it.id }
+    val byId = remember(items) { items.associateBy { it.id } }
     val today = rememberToday()
-    val groups = if (vaccines) listOf(
-        "Vor der Geburt" to Catalog.vaccines.filter { !it.child },
-        "Fürs Baby" to Catalog.vaccines.filter { it.child },
-    ) else listOf(
-        "Schwangerschaft" to Catalog.exams.filter { !it.child && !it.optional },
-        "Optional (Selbstzahler)" to Catalog.exams.filter { it.optional },
-        "Kind" to Catalog.exams.filter { it.child },
-    )
-    val own = if (vaccines) emptyList() else items.filter { it.type == Types.EXAM && Catalog.exam(it.id) == null }
-    ScreenList {
+    val sections = remember(items, today) { Care.sections(byId, vaccines, t, today) }
+    // Gemerkt wird, was vom Ausgangszustand abweicht.
+    var toggled by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp)) {
         if (!vaccines) item {
             val kbg = Catalog.exams.filter { it.kbg }
             val done = kbg.count { ExamStatus.of(byId[it.id]?.get(K.STATUS).orEmpty()) >= ExamStatus.DONE }
             Text("Fürs Kinderbetreuungsgeld: $done von ${kbg.size} durchgeführt", Modifier.padding(vertical = 8.dp).testTag("kbg"))
         }
-        groups.forEach { (name, defs) ->
-            item(name) { Header(name) }
-            items(defs.filter { it.id in byId }, { it.id }) { def ->
-                val r = byId.getValue(def.id)
-                val off = !Catalog.isActive(r)
-                val status = ExamStatus.of(r[K.STATUS])
-                RowCard(
-                    r[K.TITLE] + if (def.kbg) "  €" else "",
-                    if (off) "Nicht eingeplant · ${def.span.label}" else examText(r, t, byId) + when {
-                        !def.vaccine -> ""
-                        def.free == true -> " · kostenfrei"
-                        def.free == false -> " · selbst zu zahlen"
-                        else -> " · Kosten erfragen"
-                    },
-                    { open(r) },
-                    highlight = !off && status == ExamStatus.OPEN && Catalog.window(def, t, byId).contains(today),
-                    done = status >= ExamStatus.DONE,
-                )
+        sections.forEach { (s, rows) ->
+            val isOpen = s.open != (s.name in toggled)
+            item(s.name) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClickLabel = if (isOpen) "Zuklappen" else "Aufklappen") {
+                        toggled = if (s.name in toggled) toggled - s.name else toggled + s.name
+                    }.testTag("care-${s.name}").heightIn(min = 52.dp).semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(s.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("${rows.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.padding(start = 8.dp))
+                }
             }
-        }
-        if (own.isNotEmpty()) {
-            item { Header("Eigene") }
-            items(own, { it.id }) { RowCard(it[K.TITLE], eventText(it), { open(it) }) }
+            if (isOpen) items(rows, { it.id }) { CareRow(it, s, t, byId) { open(it) } }
+            item("line-${s.name}") { HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant) }
         }
         item { Text(if (vaccines) "Nach dem Impfplan Österreich 2026/2027. Was für euer Kind gilt, entscheidet die Ärztin oder der Arzt."
-            else "€ = Voraussetzung für das Kinderbetreuungsgeld in voller Höhe. Verbindlich ist, was eure Ordination und die Krankenkasse sagen.", style = MaterialTheme.typography.bodySmall) }
+            else "€ = Voraussetzung für das Kinderbetreuungsgeld in voller Höhe. Verbindlich ist, was eure Ordination und die Krankenkasse sagen.",
+            Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+private fun CareRow(r: Record, s: Care.Section, t: Timeline, items: Map<String, Record>, onClick: () -> Unit) {
+    val def = Catalog.exam(r.id)
+    val sub = when {
+        s == Care.Section.DONE -> listOf(r.date()?.de().orEmpty(), ExamStatus.of(r[K.STATUS]).label, r[K.DOCTOR]).filter { it.isNotBlank() }.joinToString(" · ")
+        s == Care.Section.BOOKED -> eventText(r).ifEmpty { "Datum fehlt" }
+        def == null -> "Datum eintragen, sobald der Termin vereinbart ist"
+        s == Care.Section.OFF -> def.span.label
+        else -> Catalog.window(def, t, items).let { w -> (if (s == Care.Section.NOW) "Bis ${w.end.de()}" else "${w.start.de()} – ${w.end.de()}") + (if (w.estimated) " (geschätzt)" else "") } + " · ${def.span.label}"
+    }
+    val cost = if (def?.vaccine != true || s == Care.Section.DONE) "" else when (def.free) { true -> " · kostenfrei"; false -> " · selbst zu zahlen"; else -> " · Kosten erfragen" }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(r[K.TITLE].ifBlank { "Ohne Titel" }, style = MaterialTheme.typography.bodyLarge, color = if (s == Care.Section.DONE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            Text(sub + cost, style = MaterialTheme.typography.bodyMedium, color = if (s == Care.Section.MISSED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (def?.kbg == true) Text("€", Modifier.padding(horizontal = 8.dp).semantics { contentDescription = "Zählt fürs Kinderbetreuungsgeld" }, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -185,11 +199,45 @@ fun PlanScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (E
                 when (view) {
                     PlanView.PATH -> GanttView(items.associateBy { it.id }, t, today, open)
                     PlanView.MONTH -> MonthView(items, t, today, LocalDate.parse(selected), { selected = "$it" }, open)
-                    PlanView.CARE -> ExamsScreen(items, t, open)
+                    PlanView.CARE -> ExamsScreen(items, t, open, add)
                 }
             }
         }
-        if (view != PlanView.CARE) AddButton { add(Editing(newId(), Types.APPOINTMENT, mapOf(K.DATE to if (view == PlanView.PATH) "$today" else selected))) }
+        if (view != PlanView.CARE) AddMenu(NewEntry.plan, if (view == PlanView.MONTH) selected else "", add)
+    }
+}
+
+/** Was man anlegen kann, mit einer Erklärung statt nur einem Wort. */
+enum class NewEntry(val label: String, val hint: String, val type: String) {
+    APPOINTMENT("Termin", "Fester Tag, z. B. Beratung oder Kurs", Types.APPOINTMENT),
+    VISIT("Arztbesuch", "Zusätzlich zum Eltern-Kind-Pass", Types.EXAM),
+    TASK("Aufgabe", "Bis zu einem Tag zu erledigen", Types.TASK),
+    SHOPPING("Besorgung", "Etwas zum Kaufen oder Ausleihen", Types.SHOPPING),
+    QUESTION("Frage", "Für den nächsten Arzttermin", Types.QUESTION),
+    NOTE("Notiz", "Freier Text", Types.NOTE);
+
+    companion object {
+        val plan = listOf(APPOINTMENT, VISIT, TASK)
+    }
+}
+
+/** Plus-Knopf mit Auswahl; [day] ist der im Kalender gewählte Tag oder leer. */
+@Composable
+fun BoxScope.AddMenu(kinds: List<NewEntry>, day: String, add: (Editing) -> Unit) = Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+    var menu by remember { mutableStateOf(false) }
+    FloatingActionButton({ menu = true }, Modifier.testTag("new")) { Icon(Icons.Default.Add, "Neuer Eintrag") }
+    DropdownMenu(menu, { menu = false }) {
+        kinds.forEach { k ->
+            DropdownMenuItem({
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    Text(k.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(k.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }, {
+                menu = false
+                add(Editing(newId(), k.type, if (day.isEmpty()) emptyMap() else mapOf((if (k == NewEntry.TASK) K.DUE else K.DATE) to day)))
+            }, Modifier.testTag("new-${k.type}"))
+        }
     }
 }
 
@@ -198,22 +246,41 @@ fun BoxScope.AddButton(onClick: () -> Unit) = FloatingActionButton(
     onClick, Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add"),
 ) { Icon(Icons.Default.Add, "Hinzufügen") }
 
+private const val PAGES = 1200 // hundert Jahre
+
+/** Monate zum Wischen. Der gewählte Tag wandert mit. */
 @Composable
 private fun MonthView(items: List<Record>, t: Timeline, today: LocalDate, selected: LocalDate, select: (LocalDate) -> Unit, open: (Record) -> Unit) {
-    val month = YearMonth.from(selected)
+    val anchor = YearMonth.parse(rememberSaveable { YearMonth.from(today).toString() })
+    fun month(page: Int) = anchor.plusMonths(page - PAGES / 2L)
+    fun page(d: LocalDate) = PAGES / 2 + java.time.temporal.ChronoUnit.MONTHS.between(anchor, YearMonth.from(d)).toInt()
+    fun day(m: YearMonth) = if (YearMonth.from(selected) == m) selected else if (YearMonth.from(today) == m) today else m.atDay(1)
+    val pager = rememberPagerState(page(selected)) { PAGES }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pager.settledPage) { select(day(month(pager.settledPage))) }
+    // Ein Tag des Nachbarmonats wurde angetippt.
+    LaunchedEffect(selected) { if (!pager.isScrollInProgress && page(selected) != pager.currentPage) pager.animateScrollToPage(page(selected)) }
+    Column {
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voriger Monat") }
+            Text(month(pager.currentPage).format(monthFormat), Modifier.weight(1f).testTag("month-title"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            if (page(today) != pager.currentPage) TextButton({ select(today) }) { Text("Heute") }
+            IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Monat") }
+        }
+        HorizontalPager(pager, Modifier.weight(1f).testTag("pager")) { p -> MonthPage(items, t, today, month(p), day(month(p)), select, open) }
+    }
+}
+
+@Composable
+private fun MonthPage(items: List<Record>, t: Timeline, today: LocalDate, month: YearMonth, selected: LocalDate, select: (LocalDate) -> Unit, open: (Record) -> Unit) {
     val events = items.filter { it.isEvent }.mapNotNull { r -> r.date()?.let { it to r } }.groupBy({ it.first }, { it.second })
     // Auch Aufgaben und Besorgungen mit Datum
     val due = items.filter { it.type == Types.TASK || it.type == Types.SHOPPING }.mapNotNull { r -> taskDue(r, t)?.let { it to r } }.groupBy({ it.first }, { it.second })
     val first = month.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
     ScreenList {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ select(month.minusMonths(1).atDay(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voriger Monat") }
-                Text(month.format(monthFormat), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-                IconButton({ select(month.plusMonths(1).atDay(1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Monat") }
-            }
             Row { (0L..6L).forEach { Text(first.plusDays(it).format(weekday), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) } }
-            (0L..5L).map { first.plusWeeks(it) }.filter { YearMonth.from(it) <= month }.forEach { week ->
+            (0L..5L).map { first.plusWeeks(it) }.forEach { week ->
                 Row {
                     (0L..6L).map { week.plusDays(it) }.forEach { d ->
                         val color = if (d == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface

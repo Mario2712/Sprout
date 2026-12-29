@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import at.sprout.core.*
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -48,16 +51,47 @@ private class Scale(val start: LocalDate, val end: LocalDate) {
     operator fun contains(d: LocalDate) = d >= start && d < end
 }
 
-/** Balkenplan: sechs Monate im Überblick, ein Monat nach dem Antippen. */
+private const val PAGES = 400
+
+/** Balkenplan zum Wischen: sechs Monate je Seite, nach dem Antippen eines Monats einer. */
 @Composable
 fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (Record) -> Unit) {
     var first by rememberSaveable { mutableStateOf(YearMonth.from(today).toString()) }
     var zoom by rememberSaveable { mutableStateOf(false) }
     var closed by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val month = YearMonth.parse(first)
-    val months = if (zoom) 1L else 6L
+    key(zoom) {
+        val months = if (zoom) 1L else 6L
+        val anchor = YearMonth.parse(rememberSaveable { first })
+        fun month(page: Int) = anchor.plusMonths((page - PAGES / 2) * months)
+        val pager = rememberPagerState(PAGES / 2) { PAGES }
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(pager.settledPage) { first = "${month(pager.settledPage)}" }
+        val shown = month(pager.currentPage)
+        val todayPage = PAGES / 2 + ChronoUnit.MONTHS.between(anchor, YearMonth.from(today)).floorDiv(months).toInt()
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Früher") }
+                Text(if (zoom) shown.format(longMonth) else "${shown.format(shortMonth)} – ${shown.plusMonths(5).format(shortMonth)} ${shown.plusMonths(5).year}",
+                    Modifier.weight(1f).testTag("range"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                if (todayPage != pager.currentPage) TextButton({ scope.launch { pager.animateScrollToPage(todayPage) } }) { Text("Heute") }
+                if (zoom) TextButton({ zoom = false }, Modifier.testTag("zoom-out")) { Text("6 Monate") }
+                IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Später") }
+            }
+            HorizontalPager(pager, Modifier.weight(1f).testTag("pager")) { p ->
+                GanttPage(items, t, today, month(p), months, closed, { closed = it }, open) { first = "$it"; zoom = true }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GanttPage(
+    items: Map<String, Record>, t: Timeline, today: LocalDate, month: YearMonth, months: Long,
+    closed: List<String>, setClosed: (List<String>) -> Unit, open: (Record) -> Unit, zoomTo: (YearMonth) -> Unit,
+) {
+    val zoom = months == 1L
     val scale = Scale(month.atDay(1), month.plusMonths(months).atDay(1))
-    val lanes = remember(items, first, zoom) { Gantt.bars(items, t, scale.start, scale.end) }
+    val lanes = remember(items, month, months) { Gantt.bars(items, t, scale.start, scale.end) }
     val people = remember(items) { people(items.values) }
     val base = t.birth ?: t.edd
 
@@ -72,14 +106,6 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ first = "${month.minusMonths(1)}" }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Früher") }
-            Text(if (zoom) month.format(longMonth) else "${month.format(shortMonth)} – ${month.plusMonths(5).format(shortMonth)} ${month.plusMonths(5).year}",
-                Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            if (today !in scale) TextButton({ first = "${YearMonth.from(today)}" }) { Text("Heute") }
-            if (zoom) TextButton({ zoom = false }, Modifier.testTag("zoom-out")) { Text("6 Monate") }
-            IconButton({ first = "${month.plusMonths(1)}" }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Später") }
-        }
         Column(Modifier.padding(horizontal = 16.dp).testTag("axis")) {
             Row(Modifier.fillMaxWidth()) {
                 if (zoom) lines.forEachIndexed { i, d ->
@@ -88,7 +114,7 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
                 } else (0 until months).map { month.plusMonths(it) }.forEach { m ->
                     Text(
                         m.format(shortMonth).trimEnd('.'),
-                        Modifier.weight(m.lengthOfMonth().toFloat()).clickable(onClickLabel = "Vergrößern") { first = "$m"; zoom = true }
+                        Modifier.weight(m.lengthOfMonth().toFloat()).clickable(onClickLabel = "Vergrößern") { zoomTo(m) }
                             .testTag("month-$m").heightIn(min = 40.dp).wrapContentHeight(),
                         style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false,
                     )
@@ -104,7 +130,7 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
                 val isClosed = lane.name in closed
                 item(lane.name) {
                     Box(Modifier.fillMaxWidth().then(grid).clickable(onClickLabel = if (isClosed) "Aufklappen" else "Zuklappen") {
-                        closed = if (isClosed) closed - lane.name else closed + lane.name
+                        setClosed(if (isClosed) closed - lane.name else closed + lane.name)
                     }.heightIn(min = 44.dp), Alignment.CenterStart) {
                         Text(lane.label + if (isClosed) " (${bars.size})" else "", Modifier.background(scheme.surface).padding(end = 8.dp),
                             style = MaterialTheme.typography.titleSmall, color = scheme.primary)

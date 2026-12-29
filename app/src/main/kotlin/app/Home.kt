@@ -225,15 +225,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
             }
             item("latest") { LatestFile(items, me, open) }
         }
-        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            var menu by remember { mutableStateOf(false) }
-            FloatingActionButton({ menu = true }, Modifier.testTag("new")) { Icon(Icons.Default.Add, "Neuer Eintrag") }
-            DropdownMenu(menu, { menu = false }) {
-                listOf("Termin (fester Zeitpunkt)" to Types.APPOINTMENT, "Aufgabe (bis wann)" to Types.TASK, "Besorgung" to Types.SHOPPING, "Frage" to Types.QUESTION, "Notiz" to Types.NOTE).forEach { (label, type) ->
-                    DropdownMenuItem({ Text(label) }, { menu = false; add(Editing(newId(), type)) }, Modifier.testTag("new-$type"))
-                }
-            }
-        }
+        AddMenu(NewEntry.entries, "", add)
     }
 }
 

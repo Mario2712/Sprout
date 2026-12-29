@@ -154,6 +154,26 @@ class LeaveTest {
         assertEquals("Nebengasse", Suggest.values(i, at("Dr. Kontakt"), K.PLACE).first())
     }
 
+    @Test fun `Vorsorge nach Dringlichkeit gegliedert`() {
+        val today = base.t().resolve(Span.Ssw(15, 15)).start
+        fun Store.e(id: String, vararg f: Pair<String, String>) = Merge.edit(this, id, Types.EXAM, mapOf(*f), 3, "A")
+        val s = base.e("exam:us1", K.STATUS to "done", K.DATE to "2030-08-01").e("exam:heb1", K.STATUS to "booked", K.DATE to "2030-09-10")
+            .e("eigen", K.TITLE to "Zahnarzt")
+        fun at(x: Store, d: LocalDate, v: Boolean = false) = Care.sections(x.items(), v, x.t(), d).mapValues { (_, l) -> l.map { it.id } }
+        val m = at(s, today)
+        assertEquals(listOf("exam:us1"), m[Care.Section.DONE]); assertEquals(listOf("exam:heb1"), m[Care.Section.BOOKED]); assertEquals(listOf("eigen"), m[Care.Section.UNDATED])
+        assertEquals("exam:su1", m[Care.Section.NOW]!!.first()); assertTrue("exam:gg" in m[Care.Section.NOW]!!)
+        assertTrue("exam:su2" in m[Care.Section.SOON]!! && "exam:su5" in m[Care.Section.LATER]!!)
+        assertTrue("exam:ku1" in m[Care.Section.FIRST_YEAR]!! && "exam:ku9" in m[Care.Section.CHILD]!! && "exam:nipt" in m[Care.Section.OFF]!!)
+        assertTrue("exam:su1" in at(s, today.plusWeeks(3))[Care.Section.MISSED]!!)
+        // Nichts fehlt, nichts doppelt
+        for (v in listOf(true, false)) assertEquals((if (v) Catalog.vaccines.size else Catalog.exams.size + 1), at(s, today, v).values.flatten().distinct().size)
+        val born = s.s(K.BIRTH to "2031-03-02")
+        val b = at(born, LocalDate.of(2031, 3, 4))
+        assertTrue("exam:ku1" in b[Care.Section.NOW]!! && "exam:ku2" in b[Care.Section.SOON]!! && "exam:ku4" in b[Care.Section.LATER]!! && "exam:ku9" in b[Care.Section.CHILD]!!)
+        assertNull(b[Care.Section.FIRST_YEAR])
+    }
+
     @Test fun `vorhandene Kategorien`() {
         fun Store.e(id: String, type: String, g: String, vararg f: Pair<String, String>) = Merge.edit(this, id, type, mapOf(K.TITLE to id, K.GROUP to g, *f), 3, "A")
         val i = base.e("a", Types.APPOINTMENT, "Beratung").e("t", Types.TASK, "beratung ").e("ä", Types.TASK, "Ämter").e("x", Types.TASK, "Weg", K.DELETED to "1").e("c", Types.CONTACT, "Physiotherapie").items()

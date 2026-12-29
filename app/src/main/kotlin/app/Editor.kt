@@ -35,9 +35,22 @@ private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEX
 
 private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
 
+private fun newTitle(type: String) = when (type) {
+    Types.APPOINTMENT -> "Neuer Termin"
+    Types.EXAM -> "Neuer Arztbesuch"
+    Types.TASK -> "Neue Aufgabe"
+    Types.SHOPPING -> "Neue Besorgung"
+    Types.QUESTION -> "Neue Frage"
+    Types.NOTE -> "Neue Notiz"
+    Types.CONTACT -> "Neuer Kontakt"
+    Types.PERIOD -> "Neuer Zeitraum"
+    Types.NAME -> "Neuer Name"
+    else -> "Neu"
+}
+
 /** Was sofort sichtbar ist. Alles Übrige steht unter „Mehr Angaben“ oder ist schon ausgefüllt. */
 private val SHORT = mapOf(
-    Types.EXAM to setOf(K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.DOCTOR, K.PLACE, K.COMPANION),
+    Types.EXAM to setOf(K.TITLE, K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.DOCTOR, K.PLACE, K.COMPANION),
     Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.PLACE, K.COMPANION, K.GROUP),
     Types.SHOPPING to setOf(K.TITLE, K.PHASE, K.GROUP, K.ASSIGNEE),
     Types.TASK to setOf(K.TITLE, K.GROUP, K.DUE, K.ASSIGNEE),
@@ -51,6 +64,7 @@ private val eventSpecs = listOf(
 
 private fun specs(type: String, id: String): List<Spec> = when (type) {
     Types.EXAM -> buildList {
+        if (Catalog.exam(id) == null) add(Spec(K.TITLE, "Was wird gemacht?"))
         if (Catalog.canSwitchOff(id)) add(Spec(K.ACTIVE, "Einplanen", Kind.SWITCH))
         val vaccine = Catalog.exam(id)?.vaccine == true
         val states = ExamStatus.entries.filter { !vaccine || it <= ExamStatus.DONE }
@@ -136,7 +150,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (e.type == Types.EXAM) record?.get(K.TITLE).orEmpty() else if (record == null) "Neu" else "Bearbeiten", maxLines = 1) },
+                title = { Text(if (record == null) newTitle(e.type) else if (e.type == Types.EXAM) record[K.TITLE] else "Bearbeiten", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
                 actions = {
                     if (record != null && e.type != Types.SETTINGS && Catalog.exam(e.id) == null) {

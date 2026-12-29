@@ -165,7 +165,7 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
                 Screen.SETTINGS -> Overlay("Einstellungen", close) { SettingsScreen(items, timeline, open, light, setLight) }
                 Screen.EMERGENCY -> EmergencyScreen(items, add, open, close)
                 Screen.FILES -> FilesScreen(items, close)
-                Screen.CARE -> Overlay("Untersuchungen und Impfungen", close) { ExamsScreen(visible, timeline, open) }
+                Screen.CARE -> Overlay("Untersuchungen und Impfungen", close) { ExamsScreen(visible, timeline, open, add) }
                 Screen.LEAVE -> Overlay("Karenz und Geld", close) { LeaveScreen(items, timeline, open, add) }
                 Screen.CHECKS -> Overlay("Hinweise", close) { ChecksScreen(items, timeline, open) { screen = Screen.LEAVE } }
                 Screen.NOTES -> Overlay("Notizen", close) { SimpleList(items, Types.NOTE, "Noch keine Notizen.", open, add) }
