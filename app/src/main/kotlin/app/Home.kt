@@ -68,17 +68,14 @@ fun entryText(e: Entry, today: LocalDate): String {
 @Composable
 private fun People(who: String, all: List<String>) {
     if (who.isBlank()) return
-    val names = if (who == BOTH && all.size >= 2) all.take(2) else listOf(who)
-    Row(
-        Modifier.padding(start = 8.dp).clearAndSetSemantics { contentDescription = "Zuständig: $who" },
-        Arrangement.spacedBy(4.dp),
+    val both = who == BOTH
+    Box(
+        Modifier.padding(start = 8.dp).size(28.dp).clip(CircleShape).background(if (both) MaterialTheme.colorScheme.secondaryContainer else personColor(who, all))
+            .clearAndSetSemantics { contentDescription = "Zuständig: $who" },
+        Alignment.Center,
     ) {
-        names.forEach { n ->
-            val color = personColor(n, all)
-            Box(Modifier.size(28.dp).clip(CircleShape).background(color), Alignment.Center) {
-                Text(n.take(1).uppercase(), color = Color(0xFF0F1512), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
-        }
+        if (both) Icon(PeopleIcon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        else Text(who.take(1).uppercase(), color = Color(0xFF0F1512), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
     }
 }
 

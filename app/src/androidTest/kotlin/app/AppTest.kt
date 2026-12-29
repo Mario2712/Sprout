@@ -353,6 +353,7 @@ class ScreenshotTest {
         fun add(id: String, type: String, vararg f: Pair<String, String>) = context.repo.edit(id, type, mapOf(*f))
         context.repo.prefs.myName = "Anna"
         add("x", Types.TASK, K.TITLE to "Kinderwagen ansehen", K.DUE to "${today.plusDays(3)}", K.ASSIGNEE to "Anna")
+        add("z", Types.TASK, K.TITLE to "Kurs ansehen", K.DUE to "${today.minusDays(200)}", K.ASSIGNEE to BOTH)
         context.repo.prefs.myName = "Ben"
         add(SETTINGS_ID, Types.SETTINGS, K.EDD to "${today.plusDays(123)}")
         add("exam:su2", Types.EXAM, K.STATUS to "done", K.DATE to "${today.minusDays(20)}")
