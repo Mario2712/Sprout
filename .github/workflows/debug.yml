@@ -1,6 +1,7 @@
 name: Debug
 
 on:
+  workflow_dispatch: # von Hand starten, z. B. nach mehreren Commits mit [skip ci]
   push:
     branches: ['**']
     paths-ignore: ['docs/**', '**.md']
