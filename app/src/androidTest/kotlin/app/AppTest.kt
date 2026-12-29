@@ -23,11 +23,17 @@ class UiTest {
     @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
 
     private fun waitFor(m: SemanticsMatcher) = ui.waitUntil(10_000) { ui.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+    /** Nur Sichtbares: Beim Wischen hält die App die Nachbarseite schon unsichtbar bereit. */
+    private fun shown(m: SemanticsMatcher): List<SemanticsNodeInteraction> {
+        val all = ui.onAllNodes(m)
+        return all.fetchSemanticsNodes().indices.map { all[it] }.filter { it.isDisplayed() }
+    }
     private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {
-        // Während des Wischens sind zwei Seiten gleichzeitig zu sehen
-        ui.waitUntil(10_000) { ui.onAllNodesWithTag("list").fetchSemanticsNodes().size == 1 }
-        ui.onNodeWithTag("list").performScrollToNode(m)
-        return ui.onNode(m)
+        // Zwei sichtbare Seiten hießen, dass das Wischen nicht eingerastet ist
+        runCatching { ui.waitUntil(10_000) { shown(hasTestTag("list")).size == 1 } }
+        assertEquals("Sichtbare Listen", 1, shown(hasTestTag("list")).size)
+        shown(hasTestTag("list")).single().performScrollToNode(m)
+        return shown(m).singleOrNull() ?: ui.onNode(m)
     }
 
     @Test fun vonDerEinrichtungBisZumPapierkorb() {
