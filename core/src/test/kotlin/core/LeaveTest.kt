@@ -174,6 +174,16 @@ class LeaveTest {
         assertNull(b[Care.Section.FIRST_YEAR])
     }
 
+    @Test fun `gleichzeitige Tests am selben Ort sind ein Besuch`() {
+        fun Store.e(id: String, time: String, place: String, status: String = "booked") =
+            Merge.edit(this, id, Types.EXAM, mapOf(K.ACTIVE to "1", K.STATUS to status, K.DATE to "2030-08-20", K.TIME to time, K.PLACE to place), 3, "A")
+        val s = base.e("exam:combined", "11:40", "X").e("exam:nipt", "11:40", "X").e("exam:ets", "11:40", "Y").e("exam:organ", "", "X").e("exam:us1", "", "X").e("exam:praeeklampsie", "11:40", "X", "done")
+        val start = LocalDate.of(2030, 8, 1)
+        val bars = Gantt.bars(s.items(), s.t(), start, start.plusMonths(1))[Gantt.Lane.EXAMS]!!.filter { it.point }
+        assertEquals(setOf(setOf("exam:combined", "exam:nipt"), setOf("exam:ets"), setOf("exam:organ"), setOf("exam:us1"), setOf("exam:praeeklampsie")), bars.map { b -> b.together.map { it.id }.toSet() }.toSet())
+        assertEquals(5, bars.size); assertTrue(bars.all { it.entry.record.id == it.together.first().id })
+    }
+
     @Test fun `vorhandene Kategorien`() {
         fun Store.e(id: String, type: String, g: String, vararg f: Pair<String, String>) = Merge.edit(this, id, type, mapOf(K.TITLE to id, K.GROUP to g, *f), 3, "A")
         val i = base.e("a", Types.APPOINTMENT, "Beratung").e("t", Types.TASK, "beratung ").e("ä", Types.TASK, "Ämter").e("x", Types.TASK, "Weg", K.DELETED to "1").e("c", Types.CONTACT, "Physiotherapie").items()

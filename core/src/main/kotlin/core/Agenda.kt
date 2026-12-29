@@ -55,6 +55,10 @@ object Agenda {
     fun sameVisit(a: Record, b: Record): Boolean =
         a[K.TIME].isNotBlank() && listOf(K.DATE, K.TIME, K.PLACE).all { a[it] == b[it] }
 
+    /** Fasst zusammen, was zur selben Zeit am selben Ort stattfindet; Erledigtes bleibt getrennt. Die Reihenfolge bleibt. */
+    fun visits(events: List<Record>): List<List<Record>> =
+        events.groupBy { r -> if (r[K.TIME].isBlank()) r.id else listOf(r[K.DATE], r[K.TIME], r[K.PLACE], isDone(r)) }.values.toList()
+
     private val SECTIONS = setOf("Erledigt", "Überfällig", "Nächste 7 Tage", "Bald", "Später")
 
     /** Aufgaben nach Dringlichkeit; ohne Datum nach Liste, Erledigtes zuletzt. */

@@ -178,6 +178,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
     val names = remember(items) { people(items.values) }
     val questions = remember(items) { Agenda.questions(items.values).size }
     val hints = remember(items, today) { Checks.open(items, t, today) }
+    val openVisit = rememberVisit(items, open)
     val rows = if (showAll) focus else focus.take(4)
     // Nach der Geburt stehen die Termine des Kindes in einem eigenen Abschnitt.
     val childIds = child.map { it.record.id }.toSet()
@@ -188,7 +189,7 @@ fun HomeScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, 
             contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 96.dp),
         ) {
             item { Progress(t, today); Spacer(Modifier.height(16.dp)) }
-            home.next?.let { e -> item("next") { NextEvent(e, home.together, questions) { open(e.record) } } }
+            home.next?.let { e -> item("next") { NextEvent(e, home.together, questions) { openVisit((listOf(e) + home.together).map { it.record }) } } }
             if (hints.isNotEmpty()) item("hints") {
                 val severe = hints.any { it.severe }
                 Card(checks, Modifier.fillMaxWidth().padding(top = 12.dp).testTag("hints"),

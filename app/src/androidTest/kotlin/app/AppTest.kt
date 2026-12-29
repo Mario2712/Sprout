@@ -108,6 +108,14 @@ class UiTest {
         waitFor(hasTestTag("month-title") and hasText(thisMonth.minusMonths(1).format(title)))
         ui.onNode(hasText("Heute") and hasClickAction() and !hasTestTag("tab-HOME")).performClick()
         waitFor(hasTestTag("month-title") and hasText(thisMonth.format(title)))
+        // Zwei Termine zur selben Zeit am selben Ort sind ein Besuch
+        for (n in listOf("Doppel A", "Doppel B")) context.repo.edit(n.last().toString(), Types.APPOINTMENT, mapOf(K.TITLE to n, K.DATE to "${LocalDate.now()}", K.TIME to "09:15", K.PLACE to "Dort"))
+        scrollTo(hasText("Doppel A, Doppel B")).performClick()
+        ui.onNodeWithTag("visit").assertExists()
+        ui.onNodeWithText("Doppel B").performClick()
+        ui.onNodeWithTag("field-title").assertTextContains("Doppel B")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        for (n in listOf("A", "B")) context.repo.edit(n, Types.APPOINTMENT, mapOf(K.DELETED to "1"))
         // Zusätzlicher Arztbesuch für den gewählten Tag
         ui.onNodeWithTag("new").performClick()
         ui.onNodeWithTag("new-exam").performClick()
@@ -386,6 +394,7 @@ class ScreenshotTest {
         add(SETTINGS_ID, Types.SETTINGS, K.EDD to "${today.plusDays(123)}")
         add("exam:su2", Types.EXAM, K.STATUS to "done", K.DATE to "${today.minusDays(20)}")
         add("exam:su3", Types.EXAM, K.STATUS to "booked", K.DATE to "${today.plusDays(4)}", K.TIME to "10:30", K.PLACE to "Ordination", K.DOCTOR to "Dr. Muster", K.COMPANION to "Beide")
+        for (id in listOf("exam:combined", "exam:nipt", "exam:ets")) add(id, Types.EXAM, K.ACTIVE to "1", K.STATUS to "booked", K.DATE to "${today.plusDays(12)}", K.TIME to "11:40", K.PLACE to "Institut")
         add("y", Types.TASK, K.TITLE to "Hebamme anrufen", K.DUE to "$today", K.ASSIGNEE to "Ben")
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("headline").assertTextEquals("SSW 23")

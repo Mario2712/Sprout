@@ -8,7 +8,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -207,6 +209,27 @@ fun PlanScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (E
     }
 }
 
+/** Öffnet einen Eintrag direkt; bei mehreren in einem Besuch zuerst die Liste zum Auswählen. */
+@Composable
+fun rememberVisit(items: Map<String, Record>, open: (Record) -> Unit): (List<Record>) -> Unit {
+    var ids by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val rows = ids.mapNotNull { items[it] }.filter { !it.deleted }
+    if (rows.isNotEmpty()) AlertDialog(
+        { ids = emptyList() }, confirmButton = { TextButton({ ids = emptyList() }) { Text("Schließen") } },
+        title = { Text("Ein Besuch, ${rows.size} Einträge") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("visit")) {
+                Text(eventText(rows.first()), Modifier.padding(bottom = 8.dp))
+                rows.forEach { r ->
+                    HorizontalDivider()
+                    Text(r[K.TITLE], Modifier.fillMaxWidth().clickable { ids = emptyList(); open(r) }.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        },
+    )
+    return { list -> if (list.size == 1) open(list.single()) else ids = list.map { it.id } }
+}
+
 /** Was man anlegen kann, mit einer Erklärung statt nur einem Wort. */
 enum class NewEntry(val label: String, val hint: String, val type: String) {
     APPOINTMENT("Termin", "Fester Tag, z. B. Beratung oder Kurs", Types.APPOINTMENT),
@@ -276,6 +299,7 @@ private fun MonthPage(items: List<Record>, t: Timeline, today: LocalDate, month:
     val events = items.filter { it.isEvent }.mapNotNull { r -> r.date()?.let { it to r } }.groupBy({ it.first }, { it.second })
     // Auch Aufgaben und Besorgungen mit Datum
     val due = items.filter { it.type == Types.TASK || it.type == Types.SHOPPING }.mapNotNull { r -> taskDue(r, t)?.let { it to r } }.groupBy({ it.first }, { it.second })
+    val openVisit = rememberVisit(remember(items) { items.associateBy { it.id } }, open)
     val first = month.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
     ScreenList {
         item {
@@ -306,7 +330,10 @@ private fun MonthPage(items: List<Record>, t: Timeline, today: LocalDate, month:
         val periods = items.filter { r -> r.type == Types.PERIOD && r.date()?.let { selected >= it && selected <= (Agenda.end(r) ?: it) } == true }
         val tasks = due[selected].orEmpty().sortedBy { it[K.TITLE] }
         if (list.isEmpty() && periods.isEmpty() && tasks.isEmpty()) item { Text("Nichts eingetragen") }
-        items(list, { it.id }) { RowCard(it[K.TITLE], listOf(eventText(it), it[K.GROUP]).filter(String::isNotBlank).joinToString(" · "), { open(it) }) }
+        items(Agenda.visits(list), { it.first().id }) { v ->
+            val r = v.first()
+            RowCard(v.joinToString(", ") { it[K.TITLE] }, listOf(eventText(r), r[K.GROUP]).filter(String::isNotBlank).joinToString(" · "), { openVisit(v) }, done = Agenda.isDone(r))
+        }
         items(tasks, { it.id }) { r ->
             RowCard(r[K.TITLE], listOf(if (r.type == Types.TASK) "Aufgabe, fällig" else "Besorgung, fällig", r[K.ASSIGNEE]).filter { it.isNotBlank() }.joinToString(" · "), { open(r) }, done = Agenda.isDone(r))
         }

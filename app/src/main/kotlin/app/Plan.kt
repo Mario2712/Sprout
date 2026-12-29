@@ -105,6 +105,7 @@ private fun GanttPage(
         if (today in scale) line(today, scheme.onSurface, 2.dp.toPx())
     }
 
+    val openVisit = rememberVisit(items, open)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp).testTag("axis")) {
             Row(Modifier.fillMaxWidth()) {
@@ -136,7 +137,7 @@ private fun GanttPage(
                             style = MaterialTheme.typography.titleSmall, color = scheme.primary)
                     }
                 }
-                if (!isClosed) items(bars, { it.entry.record.id }) { b -> BarRow(b, scale, people, grid) { open(b.entry.record) } }
+                if (!isClosed) items(bars, { it.entry.record.id }) { b -> BarRow(b, scale, people, grid) { openVisit(b.together) } }
             }
         }
     }
@@ -185,6 +186,7 @@ private fun BarRow(b: Gantt.Bar, scale: Scale, people: List<String>, grid: Modif
     val label = buildAnnotatedString {
         if (e.done) append("✓ ")
         append(e.record[K.TITLE])
+        if (b.together.size > 1) append(" + ${b.together.size - 1} weitere")
         if (e.kind == Entry.Kind.PERIOD && who.isNotBlank()) append(", $who")
         withStyle(SpanStyle(color = scheme.onSurfaceVariant)) { append("  ${barDates(e)}") }
     }
