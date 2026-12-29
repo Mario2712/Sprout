@@ -60,17 +60,13 @@ fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Un
     val prefs = repo.prefs
     val trash = items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && (it.type != Types.FILE || it[K.PARENT] in items) && System.currentTimeMillis() - (it.fields[K.DELETED]?.t ?: 0) < Merge.TRASH_MILLIS }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Header("Export") }
-        item { ExportSection() }
-        item { Header("Import") }
-        item { ImportSection() }
         item { Header("Geburtstermin") }
         item {
             OutlinedButton({ open(Record(SETTINGS_ID, Types.SETTINGS)) }, Modifier.fillMaxWidth().testTag("birth")) {
                 Text(t.birth?.let { "Geboren am ${it.de()}" } ?: "Termin ${t.edd.de()} · Geburt eintragen")
             }
         }
-        item { Header("Dropbox") }
+        item { Header("Gemeinsam nutzen (Dropbox)") }
         item { DropboxSection() }
         item { Header("Benachrichtigungen") }
         item {
@@ -84,6 +80,10 @@ fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Un
         }
         item { Header("Darstellung") }
         item { SwitchRow("Helles Design", light, setLight) }
+        item { Header("Sichern und umziehen") }
+        item { ExportSection() }
+        item { Header("Sicherung oder Datei einlesen") }
+        item { ImportSection() }
         item { Header("App-Version") }
         item { UpdateSection() }
         if (trash.isNotEmpty()) {

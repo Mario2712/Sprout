@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -26,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import at.sprout.core.*
+import kotlinx.coroutines.flow.collectLatest
 
 /** Material-Symbole, die im kleinen Satz nicht enthalten sind. */
 private fun icon(name: String, path: String): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
@@ -119,9 +121,42 @@ private val lightColors = lightColorScheme(
 /** Was gerade bearbeitet wird. */
 data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap(), /** Wird beim Speichern durch diesen Eintrag ersetzt */ val replaces: String = "") : java.io.Serializable
 
+/** Alles, darüber kurz die Meldung mit „Rückgängig“. */
+@Composable
+private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boolean) -> Unit) = Box(Modifier.fillMaxSize()) {
+    val repo = LocalContext.current.repo
+    val host = remember { SnackbarHostState() }
+    LaunchedEffect(repo) {
+        repo.undo.collectLatest { if (host.showSnackbar(it.text, "Rückgängig", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) it.run() }
+    }
+    AppContent(requested, light, setLight)
+    // Über Leiste und Plus-Knopf, damit nichts verdeckt wird.
+    SnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 168.dp)) { Snackbar(it, Modifier.testTag("snackbar")) }
+}
+
+private val hints = mapOf(
+    Tab.HOME to "Hier steht, was als Nächstes ansteht. Kästchen antippen hakt ab, die Zeile antippen öffnet sie. Mit dem Plus tragt ihr Neues ein.",
+    Tab.PLAN to "Alles mit Datum. Den Zeitstrahl könnt ihr nach links und rechts schieben. Unter „Vorsorge“ stehen alle Untersuchungen und Impfungen.",
+    Tab.LISTS to "Einen Abschnitt antippen klappt ihn auf oder zu. Die Zahl zeigt, wie viel darin steht.",
+    Tab.FILE to "Zum Nachschlagen: Befunde, Karenz, Kontakte und Dokumente. Ganz unten findet ihr die Hilfe.",
+)
+
+/** Kurze Erklärung beim ersten Besuch eines Bereichs, danach nie wieder. */
+@Composable
+private fun HintCard(tab: Tab) {
+    val prefs = LocalContext.current.repo.prefs
+    var seen by remember(tab) { mutableStateOf(prefs.flag("hint_${tab.name}", false)) }
+    if (!seen) Card(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 12.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(16.dp, 12.dp, 8.dp, 4.dp)) {
+            Text(hints.getValue(tab), Modifier.padding(end = 8.dp))
+            TextButton({ prefs.setFlag("hint_${tab.name}", true); seen = true }, Modifier.align(Alignment.End).testTag("hint-ok")) { Text("Verstanden") }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boolean) -> Unit) {
+private fun AppContent(requested: MutableState<String?>, light: Boolean, setLight: (Boolean) -> Unit) {
     val repo = LocalContext.current.repo
     val store by repo.store.collectAsState()
     val syncError by repo.syncError.collectAsState()
@@ -170,7 +205,7 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
                 Screen.LEAVE -> Overlay("Karenz und Geld", close) { LeaveScreen(items, timeline, open, add) }
                 Screen.CHECKS -> Overlay("Hinweise", close) { ChecksScreen(items, timeline, open) { screen = Screen.LEAVE } }
                 Screen.NOTES -> Overlay("Notizen und Dokumente", close) { NotesScreen(items, open, add) }
-                Screen.NAMES -> Overlay("Babynamen", close) { NamesScreen(items, open) }
+                Screen.HELP -> Overlay("Hilfe", close) { HelpScreen() }
             }
         }
         return
@@ -208,6 +243,7 @@ private fun App(requested: MutableState<String?>, light: Boolean, setLight: (Boo
     ) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad)) {
             (syncError.ifEmpty { fileError }).let { if (it.isNotEmpty()) Banner(it) }
+            HintCard(tab)
             views.SaveableStateProvider(tab.name) { when (tab) {
                 Tab.HOME -> HomeScreen(items, timeline, open, add, { screen = Screen.CHECKS }) { tab = it }
                 Tab.PLAN -> PlanScreen(visible, timeline, open, add)

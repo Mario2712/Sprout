@@ -8,6 +8,8 @@ import android.util.AtomicFile
 import android.util.Base64
 import androidx.core.content.edit
 import at.sprout.core.*
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -70,6 +72,16 @@ class Repo(private val context: Context) {
             _store.value = new
         }
         new
+    }
+
+    class Undo(val text: String, val run: () -> Unit)
+    val undo = MutableSharedFlow<Undo>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Wie [edit], bietet danach aber kurz „Rückgängig“ an. */
+    fun editWithUndo(r: Record, changes: Map<String, String>, text: String) {
+        val before = changes.keys.associateWith { r[it] }
+        edit(r.id, r.type, changes)
+        undo.tryEmit(Undo(text) { edit(r.id, r.type, before) })
     }
 
     fun edit(id: String, type: String, changes: Map<String, String>) {

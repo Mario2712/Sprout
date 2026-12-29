@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import at.sprout.core.*
 
 /** Ansichten, die sich über die vier Bereiche legen. */
-enum class Screen { SEARCH, SETTINGS, EMERGENCY, FILES, CARE, LEAVE, NOTES, NAMES, CHECKS }
+enum class Screen { SEARCH, SETTINGS, EMERGENCY, FILES, CARE, LEAVE, NOTES, CHECKS, HELP }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,8 +70,8 @@ fun AkteScreen(items: Map<String, Record>, open: (Record) -> Unit, go: (Screen) 
         item { AkteRow(Icons.Default.Favorite, "Untersuchungen und Impfungen", "Alle, auch die erledigten", Screen.CARE, go) }
         item { AkteRow(Icons.Default.DateRange, "Karenz und Geld", "Mutterschutz, Papamonat, Karenz, Behörden", Screen.LEAVE, go) }
         item { AkteRow(Icons.Default.Call, "Kontakte und Notfall", "Ordination, Hebamme, Klinik, Notrufe", Screen.EMERGENCY, go) }
-        item { AkteRow(Icons.AutoMirrored.Filled.List, "Notizen und Dokumente", items.values.count { it.type == Types.NOTE && !it.deleted }.let { if (it == 0) "Alles ohne eigenen Termin, auch Fotos und PDFs" else count(Types.NOTE) }, Screen.NOTES, go) }
-        item { AkteRow(Icons.Default.Star, "Babynamen", items.values.count { it.type == Types.NAME && !it.deleted }.let { if (it == 0) "Ideen sammeln und Favoriten markieren" else if (it == 1) "1 Name" else "$it Namen" }, Screen.NAMES, go) }
+        item { AkteRow(Icons.AutoMirrored.Filled.List, "Notizen und Dokumente", "Geburtsplan, Versicherung, Kopien – mit Fotos und PDFs", Screen.NOTES, go) }
+        item { AkteRow(Icons.Default.Info, "Hilfe", "So funktioniert Sprout", Screen.HELP, go) }
     }
 }
 
@@ -82,8 +82,10 @@ fun NotesScreen(items: Map<String, Record>, open: (Record) -> Unit, add: (Editin
             .groupBy { it[K.GROUP].trim() }.toList().sortedBy { Search.plain(it.first).ifEmpty { "\uFFFF" } }
     }
     ScreenList {
-        if (groups.isEmpty()) item {
-            Text("Für alles, was zu keinem Termin und keiner Aufgabe gehört, z. B. Geburtsplan, Versicherung oder eine Kopie des Eltern-Kind-Passes. Mit Text, Fotos und PDFs.", Modifier.padding(top = 16.dp))
+        item("help") {
+            Text("Für alles, was zu keinem Termin und keiner Aufgabe gehört, z. B. Geburtsplan, Versicherung oder eine Kopie des Eltern-Kind-Passes. Mit Text, Fotos und PDFs.",
+                Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (groups.isEmpty()) Text("Noch nichts abgelegt. Tippt auf das Plus.", Modifier.padding(top = 8.dp))
         }
         groups.forEach { (g, rows) ->
             if (groups.size > 1 || g.isNotEmpty()) item("g-$g") { Header(g.ifEmpty { "Ohne Kategorie" }) }
@@ -99,35 +101,6 @@ fun NotesScreen(items: Map<String, Record>, open: (Record) -> Unit, add: (Editin
     AddButton { add(Editing(newId(), Types.NOTE)) }
 }
 
-/** Ideen sammeln; jede Person markiert ihre Favoriten. */
-@Composable
-fun NamesScreen(items: Map<String, Record>, open: (Record) -> Unit) {
-    val repo = LocalContext.current.repo
-    val me = repo.prefs.myName
-    val rows = items.values.filter { it.type == Types.NAME && !it.deleted }.sortedBy { it[K.TITLE].lowercase() }
-    var name by rememberSaveable { mutableStateOf("") }
-    val exists = rows.any { it[K.TITLE].trim().equals(name.trim(), true) }
-    fun save() { if (name.isNotBlank() && !exists) { repo.edit(newId(), Types.NAME, mapOf(K.TITLE to name.trim()) + Lists.like(me, true)); name = "" } }
-    ScreenList {
-        item("new") {
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("new-name"), label = { Text("Neuer Name") }, singleLine = true,
-                supportingText = { Text(if (exists && name.isNotBlank()) "Steht schon auf der Liste." else "Sammelt Ideen und markiert mit dem Herz, was euch gefällt.") },
-                trailingIcon = { IconButton(::save, enabled = name.isNotBlank() && !exists) { Icon(Icons.Default.Add, "Name hinzufügen") } })
-        }
-        rows.groupBy { Lists.likes(it).size.coerceAtMost(2) }.toSortedMap(reverseOrder()).forEach { (n, list) ->
-            item("h$n") { Header(when (n) { 2 -> "Gefällt euch beiden"; 1 -> "Gefällt einer Person"; else -> "Weitere Ideen" }) }
-            items(list, { it.id }) { r ->
-                val likes = Lists.likes(r)
-                RowCard(r[K.TITLE], listOf(if (likes.size == 1) likes.single() else "", r[K.NOTE]).filter { it.isNotBlank() }.joinToString(" · "), { open(r) }, leading = {
-                    IconToggleButton(me in likes, { repo.edit(r.id, Types.NAME, Lists.like(me, it)) }, Modifier.testTag("like-${r[K.TITLE]}")) {
-                        Icon(if (me in likes) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Gefällt mir", tint = MaterialTheme.colorScheme.primary)
-                    }
-                })
-            }
-        }
-    }
-}
-
 private fun typeLabel(r: Record) = when (r.type) {
     Types.EXAM -> if (Catalog.exam(r.id)?.vaccine == true) "Impfung" else "Untersuchung"
     Types.APPOINTMENT -> "Termin"
@@ -135,7 +108,6 @@ private fun typeLabel(r: Record) = when (r.type) {
     Types.TASK -> "Aufgabe"
     Types.CONTACT -> "Kontakt"
     Types.NOTE -> "Notiz"
-    Types.NAME -> "Name"
     Types.PERIOD -> "Zeitraum"
     Types.QUESTION -> "Frage"
     Types.FILE -> "Datei"
@@ -238,4 +210,36 @@ fun LeaveScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit,
         }
     }
     AddButton { add(Editing(newId(), Types.PERIOD)) }
+}
+
+@Composable
+private fun HelpItem(icon: ImageVector, title: String, text: String) = Row(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
+    Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Kurz und ohne Fachwörter: was wo steht und was die Zeichen bedeuten. */
+@Composable
+fun HelpScreen() = LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
+    item {
+        Header("Wo finde ich was?")
+        HelpItem(Tab.HOME.icon, "Heute", "Der nächste Termin und was gerade zu tun ist. Kästchen antippen hakt ab, die Zeile antippen öffnet sie.")
+        HelpItem(Tab.PLAN.icon, "Plan", "Alles mit Datum: als Zeitstrahl, als Monat und unter „Vorsorge“ alle Untersuchungen und Impfungen mit ihrem Zeitraum.")
+        HelpItem(Tab.LISTS.icon, "Listen", "Besorgungen, Aufgaben und Fragen. Abschnitte klappen beim Antippen auf und zu.")
+        HelpItem(Tab.FILE.icon, "Akte", "Zum Nachschlagen: Fotos und Befunde, Karenz und Geld, Kontakte, Notizen und Dokumente.")
+        Header("Etwas eintragen")
+        HelpItem(Icons.Default.Add, "Plus", "Termin: hat einen festen Tag. Aufgabe: bis zu einem Tag zu erledigen. Besorgung: etwas zum Kaufen oder Ausleihen.")
+        HelpItem(Icons.Default.Edit, "Ändern", "Eintrag antippen, ändern, speichern. Alles unter „Optional“ könnt ihr leer lassen.")
+        HelpItem(Icons.Default.Delete, "Löschen", "Gelöschtes liegt 30 Tage im Papierkorb, ganz unten in den Einstellungen.")
+        Header("Was bedeuten die Zeichen?")
+        HelpItem(PeopleIcon, "Zuständig", "Ein Buchstabe steht für eine Person, zwei Figuren für euch beide.")
+        HelpItem(Icons.Default.DateRange, "Im Zeitstrahl", "Balken = möglicher Zeitraum, Punkt = vereinbarter Termin, Raute = Frist einer Aufgabe. Einen Monat oben antippen vergrößert ihn.")
+        HelpItem(Icons.Default.Info, "€", "Diese Untersuchung braucht ihr als Nachweis für das volle Kinderbetreuungsgeld.")
+        HelpItem(Icons.Default.Warning, "Hinweise prüfen", "Erscheint auf „Heute“, wenn ein Datum nicht zum Zeitraum oder zu einer Frist passt. „Geklärt“ blendet den Hinweis aus.")
+        Header("Zu zweit")
+        HelpItem(Icons.Default.Refresh, "Gemeinsam nutzen", "Änderungen gleichen sich über eure Dropbox von selbst ab, meist nach wenigen Minuten. Ohne Internet geht alles weiter und wird später nachgeholt.")
+    }
 }

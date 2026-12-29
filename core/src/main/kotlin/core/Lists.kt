@@ -32,9 +32,4 @@ object Lists {
         return groups.map { (e, list) -> Section(e?.get(K.TITLE) ?: "Für den nächsten Arzttermin", true, list.sortedWith(compareBy({ it[K.GROUP] }, { it[K.TITLE] }))) } +
             if (done.isEmpty()) emptyList() else listOf(Section("Geklärt", false, done.sortedBy { it[K.TITLE] }))
     }
-
-    private const val LIKE = "like:"
-    /** Wem ein Babyname gefällt */
-    fun likes(r: Record): List<String> = r.fields.filter { (k, f) -> k.startsWith(LIKE) && f.v == "1" }.keys.map { it.removePrefix(LIKE) }.sorted()
-    fun like(me: String, on: Boolean) = mapOf(LIKE + me to if (on) "1" else "")
 }

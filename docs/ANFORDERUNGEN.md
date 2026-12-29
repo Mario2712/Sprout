@@ -37,12 +37,12 @@ Status: **Entwurf, wartet auf Freigabe**
 - **Vorlagen:** Erstausstattung, Kliniktasche, Behördenwege; alle änderbar.
 - **Zeiträume:** Mutterschutz, Papamonat, Karenz je Person, in der Liste „Karenz“ und im Kalender.
 - **Fragen:** laufend sammeln und einem Termin zuordnen; ohne Zuordnung erscheinen sie beim nächsten Arzttermin zum Abhaken.
-- **Babynamen:** Ideen sammeln, jede Person markiert Favoriten. **Notizen und Dokumente:** alles ohne eigenen Termin, auch Fotos und PDFs.
+- **Notizen und Dokumente:** alles ohne eigenen Termin, auch Fotos und PDFs.
 - **Import:** Einträge aus einer JSON-Datei (Format: `Import.kt`), mit Vorschau. Eigene Eingaben haben Vorrang.
   Persönliche Importdateien gehören nicht ins Repo.
 - **Export:** alle Einträge, Fotos und PDFs in einer ZIP-Datei (Format: `Backup.kt`), unverschlüsselt. Übernahme in den
   Einstellungen oder bei der Einrichtung, z. B. von Sprout Debug nach Sprout. Je Feld gewinnt die jüngere Eingabe.
-- **Zuerst:** Kontakte, Notizen, Namensliste. **Nach der Geburt:** Impfungen, Wachstum.
+- **Zuerst:** Kontakte, Notizen. **Nach der Geburt:** Impfungen, Wachstum.
 
 ## 4. Kalender und Benachrichtigungen
 
@@ -105,7 +105,7 @@ Status: **Entwurf, wartet auf Freigabe**
 - Dunkles Design mit Grüntönen als Standard, helles wählbar.
 - Vier Bereiche: **Heute** (Woche, nächster Termin, wichtigste Aufgaben, neue Dateien), **Plan** (Zeitstrahl, Monat,
   Vorsorge), **Listen** (Besorgungen, Aufgaben, Fragen), **Akte** (Dateien, Nachweise, Karenz und Geld, Kontakte,
-  Notizen, Namen). Einstellungen hinter dem Zahnrad, Suche in jedem Bereich.
+  Notizen). Einstellungen hinter dem Zahnrad, Suche in jedem Bereich.
 - Vorsorge nach Dringlichkeit (vereinbart, jetzt möglich, nächste 8 Wochen), Späteres und Erledigtes zugeklappt.
 - Zeitstrahl stufenlos verschiebbar, Zeilen behalten ihre Höhe; Monat zum Wischen. Plus-Knopf: Termin oder Aufgabe.
   Termine mit „Arzttermin“ erscheinen auch in der Vorsorge.
@@ -113,6 +113,7 @@ Status: **Entwurf, wartet auf Freigabe**
 - Filter „Nur meine“ für Heute und Listen; Formulare trennen Pflichtangaben von „Optional“.
 - Nach der Geburt zeigt „Heute“ das Alter und die nächsten Untersuchungen und Impfungen des Kindes.
 - Prüfung von Schutzfrist, Papamonat, Karenz und Kinderbetreuungsgeld, siehe [KARENZ.md](KARENZ.md).
+- Selbsterklärend: kurze Erklärung beim ersten Besuch jedes Bereichs, Hilfeseite in der Akte, „Rückgängig“ nach Abhaken und Löschen.
 - Widget mit Woche und nächstem Termin.
 - Hinweise beim Eingeben, auf „Heute“ und als Benachrichtigung: Termin außerhalb des Zeitfensters, Mindestabstand bei Impfungen,
   verstrichene Zeiträume, gesetzliche Fristen, knapp aufeinanderfolgende Termine, Karenzplan. „Geklärt“ blendet einen Hinweis aus.

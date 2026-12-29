@@ -211,7 +211,6 @@ class LeaveTest {
         assertEquals(shop.first().rows.map { it[K.GROUP] }.distinct().size, shop.first().rows.zipWithNext().count { (a, b) -> a[K.GROUP] != b[K.GROUP] } + 1)
         val tasks = Lists.tasks(i.filter { it.type == Types.TASK }, base.t(), LocalDate.of(2030, 9, 1))
         assertTrue(tasks.first { it.label == "Kliniktasche" }.let { !it.open }); assertTrue(tasks.first().open)
-        assertEquals(listOf("Anna"), Lists.likes(Record("n", Types.NAME, (Lists.like("Anna", true) + Lists.like("Ben", false)).mapValues { Field(it.value, 1) })))
         fun file(parent: String, t: Long) = Record("f", Types.FILE, mapOf(K.PATH to Field("Fotos/x.jpg", t), K.PARENT to Field(parent, t)))
         val day = 24L * 60 * 60 * 1000
         fun orphans(f: Record, now: Long) = Files.orphans(base.items() + ("f" to f), now).size

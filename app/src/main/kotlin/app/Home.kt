@@ -137,7 +137,7 @@ private fun EntryRow(e: Entry, today: LocalDate, people: List<String>, open: (Re
     val r = e.record
     Column {
         Row(Modifier.fillMaxWidth().clickable { open(r) }.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(e.done, { repo.edit(r.id, r.type, Agenda.toggle(r, it, today)) }, Modifier.testTag("todo-${r.id}"))
+            Checkbox(e.done, { repo.editWithUndo(r, Agenda.toggle(r, it, today), if (it) "Erledigt" else "Wieder offen") }, Modifier.testTag("todo-${r.id}"))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(r[K.TITLE].ifBlank { "Ohne Titel" }, style = MaterialTheme.typography.bodyLarge,
                     textDecoration = if (e.done) TextDecoration.LineThrough else null)

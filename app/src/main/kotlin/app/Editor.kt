@@ -44,7 +44,6 @@ private fun newTitle(type: String) = when (type) {
     Types.NOTE -> "Neue Notiz"
     Types.CONTACT -> "Neuer Kontakt"
     Types.PERIOD -> "Neuer Zeitraum"
-    Types.NAME -> "Neuer Name"
     else -> "Neu"
 }
 
@@ -98,7 +97,6 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
     Types.QUESTION -> listOf(
         Spec(K.TITLE, "Frage"), Spec(K.EVENT, "Für welchen Termin?", Kind.EVENT), Spec(K.GROUP, "Für wen?", Kind.GROUP), Spec(K.NOTE, "Antwort", Kind.LONG), Spec(K.DONE, "Geklärt", Kind.SWITCH),
     )
-    Types.NAME -> listOf(Spec(K.TITLE, "Name"), Spec(K.NOTE, "Notiz", Kind.LONG))
     Types.SETTINGS -> listOf(Spec(K.EDD, "Errechneter Geburtstermin", Kind.DATE), Spec(K.BIRTH, "Geburtsdatum (nach der Geburt)", Kind.DATE))
     else -> listOf(Spec(K.TITLE, "Titel", hint = "Leer = Beginn des Textes"), Spec(K.NOTE, "Text", Kind.LONG), Spec(K.GROUP, "Kategorie", Kind.GROUP))
 }
@@ -170,7 +168,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
                 navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
                 actions = {
                     if (record != null && e.type != Types.SETTINGS && Catalog.exam(e.id) == null) {
-                        IconButton({ context.repo.edit(e.id, e.type, mapOf(K.DELETED to "1")); close() }) { Icon(Icons.Default.Delete, "In den Papierkorb") }
+                        IconButton({ context.repo.editWithUndo(record, mapOf(K.DELETED to "1"), "In den Papierkorb verschoben"); close() }) { Icon(Icons.Default.Delete, "In den Papierkorb") }
                     }
                     TextButton({ save() }, Modifier.testTag("save")) { Text("Speichern") }
                 },
@@ -216,6 +214,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
             if (e.type == Types.TASK && record != null && Catalog.base[e.id] == null) TextButton({
                 switch(Editing(newId(), Types.APPOINTMENT, Agenda.asAppointment(values), e.id))
             }, Modifier.testTag("to-appointment")) { Text("In einen Termin umwandeln") }
+            Button(::save, Modifier.fillMaxWidth().testTag("save-bottom")) { Text("Speichern") }
             record?.lastChange?.let {
                 Text("Zuletzt geändert von ${displayName(it.by)}, ${it.t.asLocal().toLocalDate().de()}", style = MaterialTheme.typography.bodySmall)
             }

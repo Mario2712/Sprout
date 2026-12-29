@@ -29,6 +29,7 @@ class UiTest {
         return all.fetchSemanticsNodes().indices.map { all[it] }.filter { it.isDisplayed() }
     }
     private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("snackbar").fetchSemanticsNodes().isEmpty() } // liegt sonst über den Zeilen
         // Zwei sichtbare Seiten hießen, dass das Wischen nicht eingerastet ist
         runCatching { ui.waitUntil(10_000) { shown(hasTestTag("list")).size == 1 } }
         assertEquals("Sichtbare Listen", 1, shown(hasTestTag("list")).size)
@@ -49,6 +50,10 @@ class UiTest {
         waitFor(hasTestTag("headline"))
         ui.onNodeWithTag("headline").assertTextEquals("SSW 41")
 
+        // Die Erklärung erscheint einmal je Bereich
+        ui.onNodeWithTag("hint-ok").performClick()
+        ui.onNodeWithTag("hint-ok").assertDoesNotExist()
+
         // Besorgung anlegen, abhaken, löschen, wiederherstellen
         ui.onNodeWithTag("tab-LISTS").performClick()
         ui.onNodeWithTag("add").performClick()
@@ -66,6 +71,12 @@ class UiTest {
         scrollTo(hasText("AAA Testwagen")).performClick()
         ui.onNodeWithContentDescription("In den Papierkorb").performClick()
         assertTrue(context.repo.store.value.records[id]!!.deleted)
+        // Versehentlich gelöscht: „Rückgängig“ holt den Eintrag sofort zurück
+        waitFor(hasTestTag("snackbar"))
+        ui.onNodeWithText("Rückgängig").performClick()
+        assertFalse(context.repo.store.value.records[id]!!.deleted)
+        scrollTo(hasText("AAA Testwagen")).performClick()
+        ui.onNodeWithContentDescription("In den Papierkorb").performClick()
         ui.onNodeWithTag("tab-FILE").performClick()
         ui.onNodeWithTag("settings").performClick()
         scrollTo(hasText("Wiederherstellen")).performClick()
@@ -271,19 +282,6 @@ class UiTest {
         ui.onNodeWithText("Verwerfen").performClick()
         assertTrue(context.repo.store.value.records[dropped]!!.deleted)
 
-        // Babynamen: Favorit und doppelte Namen
-        ui.onNodeWithTag("tab-FILE").performClick()
-        scrollTo(hasTestTag("open-NAMES")).performClick()
-        ui.onNodeWithTag("new-name").performTextInput("Testname")
-        ui.onNodeWithContentDescription("Name hinzufügen").performClick()
-        assertEquals(listOf("Test"), Lists.likes(context.repo.store.value.records.values.single { it.type == Types.NAME }))
-        ui.onNodeWithTag("like-Testname").performClick()
-        assertTrue(Lists.likes(context.repo.store.value.records.values.single { it.type == Types.NAME }).isEmpty())
-        ui.onNodeWithTag("new-name").performTextInput("testname")
-        ui.onNodeWithContentDescription("Name hinzufügen").assertIsNotEnabled()
-        ui.onNodeWithContentDescription("Zurück").performClick()
-        ui.onNodeWithTag("tab-HOME").performClick()
-
         // Fragen erscheinen beim Termin, Zeiträume brauchen Beginn und Ende
         ui.onNodeWithTag("new").performClick()
         ui.onNodeWithTag("new-question").performClick()
@@ -461,7 +459,9 @@ class ScreenshotTest {
         add("y", Types.TASK, K.TITLE to "Hebamme anrufen", K.DUE to "$today", K.ASSIGNEE to "Ben")
         ui.waitUntil(10_000) { ui.onAllNodes(hasTestTag("headline")).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("headline").assertTextEquals("SSW 23")
-        shot("start")
+        shot("erklaerung")
+        for (t in Tab.entries) context.repo.prefs.setFlag("hint_${t.name}", true)
+        ui.onNodeWithTag("hint-ok").performClick(); shot("start")
         ui.onNodeWithTag("list").performScrollToNode(hasTestTag("hints")); ui.onNodeWithTag("hints").performClick(); shot("hinweise")
         ui.onNodeWithContentDescription("Zurück").performClick()
         // Eintrag mit erfundenem Bild: in der Untersuchung, im Vollbild und in der Übersicht
@@ -507,13 +507,11 @@ class ScreenshotTest {
         ui.onNodeWithTag("tab-FILE").performClick(); ui.onNodeWithTag("list").performScrollToNode(hasTestTag("open-LEAVE"))
         ui.onNodeWithTag("open-LEAVE").performClick(); shot("karenz")
         ui.onNodeWithContentDescription("Zurück").performClick()
-        for (n in listOf("Muster", "Beispiel")) add(n, Types.NAME, K.TITLE to n, "like:Ben" to "1")
-        add("Muster", Types.NAME, "like:Anna" to "1")
-        ui.onNodeWithTag("list").performScrollToNode(hasTestTag("open-NAMES")); ui.onNodeWithTag("open-NAMES").performClick(); shot("namen")
-        ui.onNodeWithContentDescription("Zurück").performClick()
         add("n1", Types.NOTE, K.TITLE to "Geburtsplan", K.NOTE to "Wünsche für die Klinik", K.GROUP to "Geburt")
         FileImport.add(context, "n1", "Plan", android.net.Uri.fromFile(source))
         ui.onNodeWithTag("list").performScrollToNode(hasTestTag("open-NOTES")); ui.onNodeWithTag("open-NOTES").performClick(); shot("notizen")
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("list").performScrollToNode(hasTestTag("open-HELP")); ui.onNodeWithTag("open-HELP").performClick(); shot("hilfe")
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-HOME").performClick()
         ui.onNodeWithTag("settings").performClick(); shot("einstellungen")

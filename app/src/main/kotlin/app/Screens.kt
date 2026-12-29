@@ -378,7 +378,7 @@ private fun ListRow(r: Record, sub: String, people: List<String>, open: (Record)
     val repo = LocalContext.current.repo
     val done = Agenda.isDone(r)
     Row(Modifier.fillMaxWidth().clickable { open(r) }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(done, { repo.edit(r.id, r.type, mapOf(K.DONE to if (it) "1" else "")) }, Modifier.testTag("check-${r.id}"))
+        Checkbox(done, { repo.editWithUndo(r, mapOf(K.DONE to if (it) "1" else ""), if (it) "Erledigt" else "Wieder offen") }, Modifier.testTag("check-${r.id}"))
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(r[K.TITLE].ifBlank { "Ohne Titel" }, style = MaterialTheme.typography.bodyLarge, textDecoration = if (done) TextDecoration.LineThrough else null)
             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

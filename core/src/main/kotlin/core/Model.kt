@@ -81,6 +81,7 @@ object Types {
     const val TASK = "task"
     const val CONTACT = "contact"
     const val NOTE = "note"
+    /** Babynamen, nicht mehr in der App; nur noch für ältere Daten */
     const val NAME = "name"
     const val SETTINGS = "settings"
     const val FILE = "file"

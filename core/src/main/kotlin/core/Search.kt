@@ -12,7 +12,7 @@ object Search {
         val words = plain(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return emptyList()
         return items.values.filter { r ->
-            if (r.deleted || r.type == Types.SETTINGS) return@filter false
+            if (r.deleted || r.type == Types.SETTINGS || r.type == Types.NAME) return@filter false
             if (r.type == Types.FILE && (!Files.isValid(r) || items[r[K.PARENT]]?.deleted != false)) return@filter false
             val text = plain(r.fields.filterKeys { it !in HIDDEN }.values.joinToString(" ") { it.v })
             words.all { it in text }
