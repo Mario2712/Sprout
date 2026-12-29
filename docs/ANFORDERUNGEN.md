@@ -106,9 +106,10 @@ Status: **Entwurf, wartet auf Freigabe**
   Vorsorge), **Listen** (Besorgungen, Aufgaben, Fragen), **Akte** (Dateien, Nachweise, Karenz und Geld, Kontakte,
   Notizen, Namen). Einstellungen hinter dem Zahnrad, Suche in jedem Bereich.
 - Vorsorge nach Dringlichkeit (vereinbart, jetzt möglich, nächste 8 Wochen), Späteres und Erledigtes zugeklappt.
-- Zeitstrahl und Monat lassen sich wischen. Plus-Knopf mit Auswahl: Termin, zusätzlicher Arztbesuch, Aufgabe.
+- Zeitstrahl stufenlos verschiebbar, Zeilen behalten ihre Höhe; Monat zum Wischen. Plus-Knopf: Termin oder Aufgabe.
+  Termine mit „Arzttermin“ erscheinen auch in der Vorsorge.
 - Zeitstrahl als Balkenplan: sechs Monate, Antippen vergrößert einen Monat; Linien bei „Heute“ und beim Geburtstermin.
-- Filter „Nur meine“ für Heute und Listen; Formulare zeigen zuerst nur das Wichtigste.
+- Filter „Nur meine“ für Heute und Listen; Formulare trennen Pflichtangaben von „Optional“.
 - Nach der Geburt zeigt „Heute“ das Alter und die nächsten Untersuchungen und Impfungen des Kindes.
 - Prüfung von Schutzfrist, Papamonat, Karenz und Kinderbetreuungsgeld, siehe [KARENZ.md](KARENZ.md).
 - Widget mit Woche und nächstem Termin.

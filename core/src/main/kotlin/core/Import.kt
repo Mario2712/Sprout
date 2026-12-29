@@ -29,7 +29,7 @@ object Import {
     )
     private val FIELDS = setOf(
         K.TITLE, K.STATUS, K.DATE, K.TIME, K.PLACE, K.DOCTOR, K.COMPANION, K.NOTE, K.QUESTIONS, K.DONE, K.ACTIVE, K.DUE, K.GROUP,
-        K.LINK, K.PRICE, K.PRIORITY, K.ASSIGNEE, K.ORIGIN, K.PHONE, K.PHASE, K.VACCINE, K.END,
+        K.LINK, K.PRICE, K.PRIORITY, K.ASSIGNEE, K.ORIGIN, K.PHONE, K.PHASE, K.VACCINE, K.END, K.MEDICAL,
     )
     private val PERSON = listOf(K.ASSIGNEE, K.COMPANION)
 
@@ -39,7 +39,7 @@ object Import {
         K.DUE -> Regex("[EB][+-]\\d{1,4}").matches(v) || runCatching { LocalDate.parse(v) }.isSuccess
         K.STATUS -> ExamStatus.entries.any { it.key == v }
         K.PHASE -> Phase.of(v) != null
-        K.DONE, K.ACTIVE -> v == "1"
+        K.DONE, K.ACTIVE, K.MEDICAL -> v == "1"
         else -> v.length <= 5000
     }
 

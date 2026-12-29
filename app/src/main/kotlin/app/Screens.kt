@@ -1,17 +1,15 @@
 package at.sprout.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -24,7 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -120,7 +121,7 @@ fun ExamsScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (
         }
         key(vaccines) { ExamList(items, t, vaccines, open) }
     }
-    if (!vaccines) AddButton { add(Editing(newId(), Types.EXAM)) }
+    if (!vaccines) AddButton { add(Editing(newId(), Types.APPOINTMENT, mapOf(K.MEDICAL to "1"))) }
 }
 
 @Composable
@@ -163,7 +164,7 @@ private fun ExamList(items: List<Record>, t: Timeline, vaccines: Boolean, open: 
 private fun CareRow(r: Record, s: Care.Section, t: Timeline, items: Map<String, Record>, onClick: () -> Unit) {
     val def = Catalog.exam(r.id)
     val sub = when {
-        s == Care.Section.DONE -> listOf(r.date()?.de().orEmpty(), ExamStatus.of(r[K.STATUS]).label, r[K.DOCTOR]).filter { it.isNotBlank() }.joinToString(" · ")
+        s == Care.Section.DONE -> listOf(r.date()?.de().orEmpty(), if (r.type == Types.APPOINTMENT) "Erledigt" else ExamStatus.of(r[K.STATUS]).label, r[K.DOCTOR]).filter { it.isNotBlank() }.joinToString(" · ")
         s == Care.Section.BOOKED -> eventText(r).ifEmpty { "Datum fehlt" }
         def == null -> "Datum eintragen, sobald der Termin vereinbart ist"
         s == Care.Section.OFF -> def.span.label
@@ -190,6 +191,7 @@ fun PlanScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (E
     val today = rememberToday()
     var selected by rememberSaveable { mutableStateOf(today.toString()) }
     val views = rememberSaveableStateHolder()
+    val byId = remember(items) { items.associateBy { it.id } }
     Box(Modifier.fillMaxSize()) {
         Column {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -199,7 +201,7 @@ fun PlanScreen(items: List<Record>, t: Timeline, open: (Record) -> Unit, add: (E
             }
             views.SaveableStateProvider(view.name) {
                 when (view) {
-                    PlanView.PATH -> GanttView(items.associateBy { it.id }, t, today, open)
+                    PlanView.PATH -> GanttView(byId, t, today, open)
                     PlanView.MONTH -> MonthView(items, t, today, LocalDate.parse(selected), { selected = "$it" }, open)
                     PlanView.CARE -> ExamsScreen(items, t, open, add)
                 }
@@ -232,15 +234,14 @@ fun rememberVisit(items: Map<String, Record>, open: (Record) -> Unit): (List<Rec
 
 /** Was man anlegen kann, mit einer Erklärung statt nur einem Wort. */
 enum class NewEntry(val label: String, val hint: String, val type: String) {
-    APPOINTMENT("Termin", "Fester Tag, z. B. Beratung oder Kurs", Types.APPOINTMENT),
-    VISIT("Arztbesuch", "Zusätzlich zum Eltern-Kind-Pass", Types.EXAM),
+    APPOINTMENT("Termin", "Fester Tag, z. B. Arzt, Beratung oder Kurs", Types.APPOINTMENT),
     TASK("Aufgabe", "Bis zu einem Tag zu erledigen", Types.TASK),
     SHOPPING("Besorgung", "Etwas zum Kaufen oder Ausleihen", Types.SHOPPING),
     QUESTION("Frage", "Für den nächsten Arzttermin", Types.QUESTION),
     NOTE("Notiz", "Freier Text", Types.NOTE);
 
     companion object {
-        val plan = listOf(APPOINTMENT, VISIT, TASK)
+        val plan = listOf(APPOINTMENT, TASK)
     }
 }
 
@@ -271,68 +272,92 @@ fun BoxScope.AddButton(onClick: () -> Unit) = FloatingActionButton(
 
 private const val PAGES = 1200 // hundert Jahre
 
+private class MonthData(val events: Map<LocalDate, List<Record>>, val due: Map<LocalDate, List<Record>>, val periods: List<Record>)
+
 /** Monate zum Wischen. Der gewählte Tag wandert mit. */
 @Composable
 private fun MonthView(items: List<Record>, t: Timeline, today: LocalDate, selected: LocalDate, select: (LocalDate) -> Unit, open: (Record) -> Unit) {
-    val anchor = YearMonth.parse(rememberSaveable { YearMonth.from(today).toString() })
+    val anchor = remember { YearMonth.from(today) }
     fun month(page: Int) = anchor.plusMonths(page - PAGES / 2L)
     fun page(d: LocalDate) = PAGES / 2 + java.time.temporal.ChronoUnit.MONTHS.between(anchor, YearMonth.from(d)).toInt()
     fun day(m: YearMonth) = if (YearMonth.from(selected) == m) selected else if (YearMonth.from(today) == m) today else m.atDay(1)
+    // Einmal für alle Seiten sortiert, damit beim Wischen nichts gerechnet werden muss.
+    val data = remember(items, t) {
+        MonthData(
+            items.filter { it.isEvent }.mapNotNull { r -> r.date()?.let { it to r } }.groupBy({ it.first }, { it.second }),
+            // Auch Aufgaben und Besorgungen mit Datum
+            items.filter { it.type == Types.TASK || it.type == Types.SHOPPING }.mapNotNull { r -> taskDue(r, t)?.let { it to r } }.groupBy({ it.first }, { it.second }),
+            items.filter { it.type == Types.PERIOD },
+        )
+    }
+    val openVisit = rememberVisit(remember(items) { items.associateBy { it.id } }, open)
     val pager = rememberPagerState(page(selected)) { PAGES }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(pager.settledPage) { select(day(month(pager.settledPage))) }
+    val pick by rememberUpdatedState { p: Int -> select(day(month(p))) }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { pick(it) } }
     // Ein Tag des Nachbarmonats wurde angetippt.
     LaunchedEffect(selected) { if (!pager.isScrollInProgress && page(selected) != pager.currentPage) pager.animateScrollToPage(page(selected)) }
     Column {
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voriger Monat") }
-            Text(month(pager.currentPage).format(monthFormat), Modifier.weight(1f).testTag("month-title"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-            if (page(today) != pager.currentPage) TextButton({ select(today) }) { Text("Heute") }
-            IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Monat") }
-        }
-        HorizontalPager(pager, Modifier.weight(1f).testTag("pager")) { p -> MonthPage(items, t, today, month(p), day(month(p)), select, open) }
+        MonthHeader(pager, page(today), ::month) { select(today) }
+        HorizontalPager(pager, Modifier.weight(1f).testTag("pager"), beyondViewportPageCount = 1) { p -> MonthPage(data, today, month(p), day(month(p)), select, open, openVisit) }
     }
 }
 
 @Composable
-private fun MonthPage(items: List<Record>, t: Timeline, today: LocalDate, month: YearMonth, selected: LocalDate, select: (LocalDate) -> Unit, open: (Record) -> Unit) {
-    val events = items.filter { it.isEvent }.mapNotNull { r -> r.date()?.let { it to r } }.groupBy({ it.first }, { it.second })
-    // Auch Aufgaben und Besorgungen mit Datum
-    val due = items.filter { it.type == Types.TASK || it.type == Types.SHOPPING }.mapNotNull { r -> taskDue(r, t)?.let { it to r } }.groupBy({ it.first }, { it.second })
-    val openVisit = rememberVisit(remember(items) { items.associateBy { it.id } }, open)
+private fun MonthHeader(pager: PagerState, todayPage: Int, month: (Int) -> YearMonth, toToday: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Voriger Monat") }
+        Text(month(pager.currentPage).format(monthFormat), Modifier.weight(1f).testTag("month-title"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+        if (todayPage != pager.currentPage) TextButton(toToday) { Text("Heute") }
+        IconButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Nächster Monat") }
+    }
+}
+
+/** Ein Tag: bewusst nur ein Text, Hintergrund und Punkt werden gezeichnet. */
+@Composable
+private fun DayCell(d: LocalDate, month: YearMonth, today: LocalDate, selected: Boolean, events: Int, due: Int, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dot = if (events > 0) scheme.primary else scheme.tertiary
+    Text(
+        "${d.dayOfMonth}",
+        modifier.height(48.dp).clickable(onClick = onClick).drawBehind {
+            val inset = 2.dp.toPx()
+            if (selected) drawRoundRect(scheme.primaryContainer, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), CornerRadius(12.dp.toPx()))
+            if (events + due > 0) drawCircle(dot, 3.dp.toPx(), Offset(size.width / 2, size.height - 9.dp.toPx()))
+        }.semantics { val n = events + due; if (n > 0) contentDescription = "${d.de()}, " + if (n == 1) "1 Eintrag" else "$n Einträge" }
+            .padding(top = 9.dp),
+        textAlign = TextAlign.Center, fontWeight = if (d == today) FontWeight.Bold else null,
+        color = if (d == today) scheme.primary else if (YearMonth.from(d) != month) scheme.outline else scheme.onSurface,
+    )
+}
+
+@Composable
+private fun MonthPage(
+    data: MonthData, today: LocalDate, month: YearMonth, selected: LocalDate,
+    select: (LocalDate) -> Unit, open: (Record) -> Unit, openVisit: (List<Record>) -> Unit,
+) {
+    val (events, due) = data.events to data.due
     val first = month.atDay(1).let { it.minusDays(it.dayOfWeek.value - 1L) }
     ScreenList {
         item {
-            Row { (0L..6L).forEach { Text(first.plusDays(it).format(weekday), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) } }
-            (0L..5L).map { first.plusWeeks(it) }.forEach { week ->
-                Row {
-                    (0L..6L).map { week.plusDays(it) }.forEach { d ->
-                        val color = if (d == selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                        Column(
-                            Modifier.weight(1f).height(48.dp).padding(2.dp).clip(RoundedCornerShape(12.dp)).background(color)
-                                .clickable { select(d) }
-                                .semantics(mergeDescendants = true) { val n = events[d].orEmpty().size + due[d].orEmpty().size; if (n > 0) contentDescription = "${d.de()}, " + if (n == 1) "1 Eintrag" else "$n Einträge" },
-                            Arrangement.Center, Alignment.CenterHorizontally,
-                        ) {
-                            Text("${d.dayOfMonth}", fontWeight = if (d == today) FontWeight.Bold else null, color = when {
-                                d == today -> MaterialTheme.colorScheme.primary
-                                YearMonth.from(d) != month -> MaterialTheme.colorScheme.outline
-                                else -> MaterialTheme.colorScheme.onSurface
-                            })
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (d in events) MaterialTheme.colorScheme.primary else if (d in due) MaterialTheme.colorScheme.tertiary else color))
-                        }
-                    }
+            Column {
+                Row { (0L..6L).forEach { Text(first.plusDays(it).format(weekday), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) } }
+                (0L..5L).forEach { w ->
+                    Row { (0L..6L).forEach { i ->
+                        val d = first.plusDays(w * 7 + i)
+                        DayCell(d, month, today, d == selected, events[d].orEmpty().size, due[d].orEmpty().size, Modifier.weight(1f)) { select(d) }
+                    } }
                 }
             }
         }
         item { Header(selected.de()) }
         val list = events[selected].orEmpty().sortedBy { it[K.TIME] }
-        val periods = items.filter { r -> r.type == Types.PERIOD && r.date()?.let { selected >= it && selected <= (Agenda.end(r) ?: it) } == true }
+        val periods = data.periods.filter { r -> r.date()?.let { selected >= it && selected <= (Agenda.end(r) ?: it) } == true }
         val tasks = due[selected].orEmpty().sortedBy { it[K.TITLE] }
         if (list.isEmpty() && periods.isEmpty() && tasks.isEmpty()) item { Text("Nichts eingetragen") }
         items(Agenda.visits(list), { it.first().id }) { v ->
             val r = v.first()
-            RowCard(v.joinToString(", ") { it[K.TITLE] }, listOf(eventText(r), r[K.GROUP]).filter(String::isNotBlank).joinToString(" · "), { openVisit(v) }, done = Agenda.isDone(r))
+            RowCard(v.joinToString(", ") { it[K.TITLE] }, listOf(if (r[K.MEDICAL] == "1") "Arzttermin" else "", eventText(r), r[K.GROUP]).filter(String::isNotBlank).joinToString(" · "), { openVisit(v) }, done = Agenda.isDone(r))
         }
         items(tasks, { it.id }) { r ->
             RowCard(r[K.TITLE], listOf(if (r.type == Types.TASK) "Aufgabe, fällig" else "Besorgung, fällig", r[K.ASSIGNEE]).filter { it.isNotBlank() }.joinToString(" · "), { open(r) }, done = Agenda.isDone(r))

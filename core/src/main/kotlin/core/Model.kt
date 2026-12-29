@@ -68,6 +68,8 @@ object K {
     const val UPLOADED = "uploaded"
     const val REMOVED = "removed"
     const val END = "end"
+    /** Arzttermin: erscheint auch in der Vorsorge */
+    const val MEDICAL = "medical"
 }
 
 object Types {

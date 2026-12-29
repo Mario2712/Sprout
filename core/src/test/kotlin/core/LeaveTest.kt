@@ -166,6 +166,9 @@ class LeaveTest {
         assertTrue("exam:su2" in m[Care.Section.SOON]!! && "exam:su5" in m[Care.Section.LATER]!!)
         assertTrue("exam:ku1" in m[Care.Section.FIRST_YEAR]!! && "exam:ku9" in m[Care.Section.CHILD]!! && "exam:nipt" in m[Care.Section.OFF]!!)
         assertTrue("exam:su1" in at(s, today.plusWeeks(3))[Care.Section.MISSED]!!)
+        val mine = Merge.edit(Merge.edit(s, "m", Types.APPOINTMENT, mapOf(K.TITLE to "Zahnarzt", K.DATE to "2030-09-09", K.MEDICAL to "1"), 3, "A"), "k", Types.APPOINTMENT, mapOf(K.TITLE to "Kurs", K.DATE to "2030-09-09"), 3, "A")
+        assertEquals(listOf("m", "exam:heb1"), at(mine, today)[Care.Section.BOOKED])
+        assertTrue(at(mine, today, true).values.flatten().none { it == "m" })
         // Nichts fehlt, nichts doppelt
         for (v in listOf(true, false)) assertEquals((if (v) Catalog.vaccines.size else Catalog.exams.size + 1), at(s, today, v).values.flatten().distinct().size)
         val born = s.s(K.BIRTH to "2031-03-02")

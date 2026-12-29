@@ -19,7 +19,9 @@ object Care {
     }
 
     fun sections(items: Map<String, Record>, vaccines: Boolean, t: Timeline, today: LocalDate): Map<Section, List<Record>> {
-        val rows = items.values.filter { it.type == Types.EXAM && !it.deleted && (Catalog.exam(it.id)?.vaccine == true) == vaccines }
+        val rows = items.values.filter {
+            !it.deleted && (it.type == Types.EXAM && (Catalog.exam(it.id)?.vaccine == true) == vaccines || !vaccines && it.type == Types.APPOINTMENT && it[K.MEDICAL] == "1")
+        }
         fun day(r: Record) = runCatching { LocalDate.parse(r[K.DATE]) }.getOrNull()
         fun start(r: Record) = Catalog.exam(r.id)?.let { Catalog.window(it, t, items).start }
         fun section(r: Record): Section {
@@ -28,7 +30,7 @@ object Care {
             return when {
                 Agenda.isDone(r) -> Section.DONE
                 !Catalog.isActive(r) -> Section.OFF
-                status == ExamStatus.BOOKED -> Section.BOOKED
+                r.type == Types.APPOINTMENT || status == ExamStatus.BOOKED -> Section.BOOKED
                 def == null -> Section.UNDATED
                 else -> {
                     val w = Catalog.window(def, t, items)

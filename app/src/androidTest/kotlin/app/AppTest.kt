@@ -55,8 +55,7 @@ class UiTest {
         ui.onNodeWithTag("save").performClick()
         ui.onNodeWithText("Bitte einen Titel eingeben.").assertExists()
         ui.onNodeWithTag("field-title").performTextInput("AAA Testwagen")
-        ui.onNodeWithTag("field-price").assertDoesNotExist()
-        ui.onNodeWithTag("more-fields").performScrollTo().performClick()
+        ui.onNodeWithTag("optional").assertExists()
         ui.onNodeWithTag("field-price").performScrollTo().performTextInput("99,90")
         ui.onNodeWithTag("save").performClick()
         ui.onNodeWithTag("budget").assertTextContains("99,90 €", substring = true)
@@ -126,18 +125,28 @@ class UiTest {
         for (n in listOf("A", "B")) context.repo.edit(n, Types.APPOINTMENT, mapOf(K.DELETED to "1"))
         // Zusätzlicher Arztbesuch für den gewählten Tag
         ui.onNodeWithTag("new").performClick()
-        ui.onNodeWithTag("new-exam").performClick()
+        ui.onNodeWithTag("new-appointment").performClick()
         ui.onNodeWithTag("field-title").performTextInput("Zuckertest")
+        ui.onNodeWithTag("field-medical").performScrollTo().performClick()
         ui.onNodeWithTag("save").performClick()
         val visit = context.repo.store.value.records.values.single { it[K.TITLE] == "Zuckertest" }
-        assertEquals(listOf(Types.EXAM, "${LocalDate.now()}", "booked"), listOf(visit.type, visit[K.DATE], visit[K.STATUS]))
+        assertEquals(listOf(Types.APPOINTMENT, "${LocalDate.now()}", "1"), listOf(visit.type, visit[K.DATE], visit[K.MEDICAL]))
+        ui.onNodeWithTag("plan-CARE").performClick()
         scrollTo(hasText("Zuckertest")).performClick()
         ui.onNodeWithContentDescription("In den Papierkorb").performClick()
         ui.onNodeWithTag("plan-PATH").performClick()
-        ui.onNodeWithTag("pager").performTouchInput { swipeLeft() }
-        waitFor(hasTestTag("month-${thisMonth.plusMonths(6)}"))
-        ui.onNodeWithTag("pager").performTouchInput { swipeRight() }
-        waitFor(hasTestTag("month-$thisMonth"))
+        // Schieben verändert nur die Zeit: Die Zeile bleibt auf gleicher Höhe
+        val before = scrollTo(hasTestTag("bar-exam:su5")).fetchSemanticsNode().boundsInRoot.top
+        val range = ui.onNodeWithTag("range").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString()
+        ui.onNodeWithTag("gantt").performTouchInput { swipe(center, center + androidx.compose.ui.geometry.Offset(width * 0.2f, 0f), 1500) }
+        ui.waitForIdle()
+        ui.onNodeWithTag("range").assert(hasText(range).not())
+        assertEquals(before, shown(hasTestTag("bar-exam:su5")).single().fetchSemanticsNode().boundsInRoot.top, 1f)
+        repeat(4) { ui.onNodeWithTag("gantt").performTouchInput { swipeLeft() } }
+        ui.waitUntil(5_000) { ui.onAllNodesWithTag("bar-exam:su5").fetchSemanticsNodes().isEmpty() }
+        ui.onNode(hasText("Heute") and hasClickAction() and !hasTestTag("tab-HOME")).performClick()
+        waitFor(hasTestTag("bar-exam:su5"))
+        ui.waitForIdle()
         scrollTo(hasTestTag("bar-exam:su5")).assertExists()
         ui.onNodeWithTag("month-${java.time.YearMonth.now()}").performClick()
         scrollTo(hasTestTag("bar-exam:su5")).assertExists()
@@ -207,7 +216,6 @@ class UiTest {
         ui.onNodeWithTag("to-appointment").performScrollTo().performClick()
         ui.onNodeWithTag("field-title").assertTextContains("CCB Beratung")
         ui.onNodeWithTag("field-place").performScrollTo().performTextInput("Hauptplatz")
-        ui.onNodeWithTag("more-fields").performScrollTo().performClick()
         ui.onNodeWithTag("field-doctor").performScrollTo().performTextInput("Dr. Test")
         ui.onNodeWithTag("save").performClick()
         assertTrue(context.repo.store.value.records["ziel"]!!.deleted)
@@ -444,7 +452,7 @@ class ScreenshotTest {
             {"id":"q1","type":"question","fields":{"title":"Testfrage?","group":"Frauenärztin"}}]}"""
         context.repo.import(Import.rename(Import.parse(file), mapOf("Mama" to "Anna", "Papa" to "Ben")))
         ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-MONTH").performClick(); ui.onNodeWithTag("new").performClick(); shot("plus")
-        ui.onNodeWithTag("new-task").performClick(); ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithTag("new-appointment").performClick(); shot("formular"); ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("plan-PATH").performClick(); shot("zeitstrahl")
         ui.onNodeWithTag("month-${java.time.YearMonth.from(today.plusMonths(1))}").performClick(); shot("monat")
         ui.onNodeWithTag("search").performClick(); ui.onNodeWithTag("query").performTextInput("untersuchung"); shot("suche")

@@ -31,13 +31,12 @@ import java.time.ZoneOffset
 
 private enum class Kind { TEXT, LONG, DATE, TIME, MONEY, PHONE, LINK, CHOICE, SWITCH, PERSON, GROUP }
 
-private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEXT, val options: List<Pair<String, String>> = emptyList())
+private class Spec(val key: String, val label: String, val kind: Kind = Kind.TEXT, val options: List<Pair<String, String>> = emptyList(), val hint: String = "")
 
 private fun options(vararg s: String) = listOf("" to "–") + s.map { it to it }
 
 private fun newTitle(type: String) = when (type) {
     Types.APPOINTMENT -> "Neuer Termin"
-    Types.EXAM -> "Neuer Arztbesuch"
     Types.TASK -> "Neue Aufgabe"
     Types.SHOPPING -> "Neue Besorgung"
     Types.QUESTION -> "Neue Frage"
@@ -48,17 +47,18 @@ private fun newTitle(type: String) = when (type) {
     else -> "Neu"
 }
 
-/** Was sofort sichtbar ist. Alles Übrige steht unter „Mehr Angaben“ oder ist schon ausgefüllt. */
-private val SHORT = mapOf(
-    Types.EXAM to setOf(K.TITLE, K.ACTIVE, K.STATUS, K.DATE, K.TIME, K.DOCTOR, K.PLACE, K.COMPANION),
-    Types.APPOINTMENT to setOf(K.TITLE, K.DATE, K.TIME, K.PLACE, K.COMPANION, K.GROUP),
-    Types.SHOPPING to setOf(K.TITLE, K.PHASE, K.GROUP, K.ASSIGNEE),
-    Types.TASK to setOf(K.TITLE, K.GROUP, K.DUE, K.ASSIGNEE),
-)
+/** Ohne diese Angaben lässt sich nicht speichern; alles danach steht unter „Optional“. */
+private fun required(type: String, id: String): Set<String> = when (type) {
+    Types.EXAM -> if (Catalog.exam(id) == null) setOf(K.TITLE) else emptySet()
+    Types.APPOINTMENT -> setOf(K.TITLE, K.DATE)
+    Types.PERIOD -> setOf(K.GROUP, K.TITLE, K.DATE, K.END)
+    Types.SETTINGS -> setOf(K.EDD)
+    else -> setOf(K.TITLE)
+}
 
 private val eventSpecs = listOf(
     Spec(K.DATE, "Datum", Kind.DATE), Spec(K.TIME, "Uhrzeit", Kind.TIME),
-    Spec(K.DOCTOR, "Arzt, Ärztin oder Hebamme"), Spec(K.PLACE, "Ort"), Spec(K.COMPANION, "Wer geht mit?", Kind.PERSON),
+    Spec(K.DOCTOR, "Bei wem?", hint = "z. B. Ärztin, Hebamme, Klinik"), Spec(K.PLACE, "Ort"), Spec(K.COMPANION, "Wer geht mit?", Kind.PERSON),
     Spec(K.QUESTIONS, "Fragen für den Termin", Kind.LONG), Spec(K.NOTE, "Notiz", Kind.LONG),
 )
 
@@ -72,7 +72,7 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         if (vaccine) add(Spec(K.VACCINE, "Impfstoff"))
         addAll(eventSpecs)
     }
-    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel")) + eventSpecs + Spec(K.GROUP, "Kategorie", Kind.GROUP) + Spec(K.LINK, "Link", Kind.LINK) + Spec(K.DONE, "Erledigt", Kind.SWITCH)
+    Types.APPOINTMENT -> listOf(Spec(K.TITLE, "Titel"), eventSpecs[0], Spec(K.MEDICAL, "Arzttermin, auch unter „Vorsorge“ zeigen", Kind.SWITCH)) + eventSpecs.drop(1) + Spec(K.GROUP, "Kategorie", Kind.GROUP) + Spec(K.LINK, "Link", Kind.LINK) + Spec(K.DONE, "Erledigt", Kind.SWITCH)
     Types.SHOPPING -> listOf(
         Spec(K.TITLE, "Was?"), Spec(K.PHASE, "Gebraucht ab", Kind.CHOICE, listOf("" to "–") + Phase.entries.map { it.key to it.label }),
         Spec(K.GROUP, "Kategorie", Kind.GROUP), Spec(K.PRICE, "Preis in €", Kind.MONEY),
@@ -89,7 +89,8 @@ private fun specs(type: String, id: String): List<Spec> = when (type) {
         Spec(K.LINK, "Website", Kind.LINK), Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.PERIOD -> listOf(
-        Spec(K.GROUP, "Art", Kind.CHOICE, options(Leave.PROTECTION, Leave.DADDY_MONTH, Leave.LEAVE, Leave.PART_TIME, "Anderes")), Spec(K.TITLE, "Bezeichnung"), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON), Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE),
+        Spec(K.GROUP, "Art", Kind.CHOICE, options(Leave.PROTECTION, Leave.DADDY_MONTH, Leave.LEAVE, Leave.PART_TIME, "Anderes")), Spec(K.TITLE, "Bezeichnung", hint = "Leer = wie die Art"),
+        Spec(K.DATE, "Von", Kind.DATE), Spec(K.END, "Bis", Kind.DATE), Spec(K.ASSIGNEE, "Wer?", Kind.PERSON),
         Spec(K.NOTE, "Notiz", Kind.LONG),
     )
     Types.QUESTION -> listOf(
@@ -115,7 +116,6 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     ) }
     var values by rememberSaveable(e.id) { mutableStateOf(HashMap(initial + e.preset)) }
     var error by remember { mutableStateOf("") }
-    var more by rememberSaveable(e.id) { mutableStateOf(false) }
     var askDiscard by remember { mutableStateOf(false) }
     val groups = remember(items, e.type) { Suggest.groups(items, e.type) }
     val changes = values.filter { (k, v) -> v != initial[k] }
@@ -171,22 +171,20 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
                 if (def.kbg) Text("Voraussetzung für das Kinderbetreuungsgeld in voller Höhe.", color = MaterialTheme.colorScheme.primary)
                 if (def.info.isNotEmpty()) Text(def.info)
             }
-            val short = SHORT[e.type]
-            val shown = specs.filter { more || short == null || it.key in short || initial[it.key].orEmpty().isNotBlank() || it.key in e.preset || it.key == K.DONE && record != null }
+            val shown = specs.filter { it.key != K.DONE || record != null }
+            val required = remember(e) { required(e.type, e.id) }
             val current = Record(e.id, e.type, (record?.fields.orEmpty()) + values.mapValues { Field(it.value, 0) })
-            shown.forEach { s ->
+            shown.forEachIndexed { i, s -> key(s.key) {
+                // Die Pflichtfelder stehen immer vorne.
+                if (s.key !in required && (i == 0 || shown[i - 1].key in required)) OptionalHeader(if (i == 0) "Alle Angaben sind optional" else "Optional")
                 FieldInput(s, values[s.key].orEmpty(), groups) { v -> values = HashMap(values + (s.key to v)) }
-                if (s.key == K.DOCTOR || s.key == K.PLACE) Suggestions(s.key, values[s.key].orEmpty(), remember(items, values) { Suggest.values(items, current, s.key) }) { v ->
+                if (s.key == K.DOCTOR || s.key == K.PLACE) Suggestions(s.key, values[s.key].orEmpty(), remember(items, values, s.key) { Suggest.values(items, current, s.key) }) { v ->
                     val chosen = current.copy(fields = current.fields + (s.key to Field(v, 0)))
                     val place = if (s.key == K.DOCTOR && values[K.PLACE].isNullOrBlank()) Suggest.place(items, chosen) else null
                     values = HashMap(values + (s.key to v) + listOfNotNull(place?.let { K.PLACE to it }))
                 }
-            }
-            if (e.type == Types.TASK && Catalog.base[e.id] == null) TextButton({
-                switch(Editing(newId(), Types.APPOINTMENT, Agenda.asAppointment(values), if (record == null) "" else e.id))
-            }, Modifier.testTag("to-appointment")) { Text(if (record == null) "Fester Zeitpunkt? Als Termin anlegen" else "In einen Termin umwandeln") }
+            } }
             LiveChecks(e, record, values, items, t)
-            if (shown.size < specs.size) TextButton({ more = true }, Modifier.testTag("more-fields")) { Text("Mehr Angaben") }
             if (e.type == Types.APPOINTMENT || e.type == Types.EXAM && Agenda.isDone(record ?: Record(e.id, e.type)).not()) Questions(items)
             if (e.type != Types.PERIOD && values[K.DATE].orEmpty().isNotEmpty()) {
                 OutlinedButton({ addToCalendar(context, values[K.TITLE] ?: record?.get(K.TITLE).orEmpty(), values) }) { Text("In den Google Kalender übernehmen") }
@@ -195,6 +193,9 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
                 if (record == null) OutlinedButton({ save(stay = true) }, Modifier.testTag("save-files")) { Text("Speichern und Fotos oder PDFs anhängen") }
                 else Attachments(e.id, record[K.TITLE])
             }
+            if (e.type == Types.TASK && record != null && Catalog.base[e.id] == null) TextButton({
+                switch(Editing(newId(), Types.APPOINTMENT, Agenda.asAppointment(values), e.id))
+            }, Modifier.testTag("to-appointment")) { Text("In einen Termin umwandeln") }
             record?.lastChange?.let {
                 Text("Zuletzt geändert von ${displayName(it.by)}, ${it.t.asLocal().toLocalDate().de()}", style = MaterialTheme.typography.bodySmall)
             }
@@ -206,6 +207,12 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
         dismissButton = { TextButton(close) { Text("Verwerfen") } },
         title = { Text("Änderungen speichern?") },
     )
+}
+
+@Composable
+private fun OptionalHeader(text: String) = Row(Modifier.padding(top = 8.dp).testTag("optional"), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 }
 
 /** Liste zum Auswählen, in die man auch einen neuen Namen tippen kann. */
@@ -335,7 +342,7 @@ private fun FieldInput(s: Spec, value: String, groups: List<String>, set: (Strin
         Kind.MONEY -> OutlinedTextField(value, { v -> if (Regex("\\d{0,6}([.,]\\d{0,2})?").matches(v)) set(v) }, tag, label = { Text(s.label) },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         Kind.LONG -> OutlinedTextField(value, set, tag, label = { Text(s.label) }, minLines = 3)
-        Kind.TEXT -> OutlinedTextField(value, set, tag, label = { Text(s.label) }, singleLine = true)
+        Kind.TEXT -> OutlinedTextField(value, set, tag, label = { Text(s.label) }, singleLine = true, supportingText = if (s.hint.isEmpty()) null else ({ Text(s.hint) }))
     }
 }
 
