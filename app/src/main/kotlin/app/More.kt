@@ -80,6 +80,8 @@ fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Un
         }
         item { Header("Darstellung") }
         item { SwitchRow("Helles Design", light, setLight) }
+        item { Header("Automatische Sicherung") }
+        item { AutoBackupSection(items[SETTINGS_ID]) }
         item { Header("Sichern und umziehen") }
         item { ExportSection() }
         item { Header("Sicherung oder Datei einlesen") }
@@ -122,6 +124,58 @@ private fun QuietTime(label: String, key: String, default: String) {
 }
 
 /** Übernimmt vorbereitete Einträge aus einer Datei, erst nach Vorschau und Bestätigung. */
+@Composable
+private fun AutoBackupSection(settings: Record?) {
+    val repo = LocalContext.current.repo
+    val scope = rememberCoroutineScope()
+    val connected = repo.prefs.refreshToken != null
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<AutoBackup.Snapshot>?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Einmal pro Woche sichert die App alle Einträge in eurer Dropbox und behält die letzten vier Stände. Fotos und PDFs liegen dort schon einzeln.")
+        Text(if (!connected) "Beginnt, sobald die Dropbox verbunden ist." else AutoBackup.last(settings)?.let { "Letzte Sicherung: ${it.de()}" } ?: "Noch keine Sicherung. Sie entsteht beim nächsten Abgleich.",
+            Modifier.testTag("last-backup"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (connected) OutlinedButton({
+            busy = true; message = ""
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { repo.backups() } }
+                    .onSuccess { if (it.isEmpty()) message = "Noch keine Sicherung gefunden." else found = it }
+                    .onFailure { message = "Die Sicherungen lassen sich gerade nicht laden. Gibt es Internet?" }
+                busy = false
+            }
+        }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Früheren Stand zurückholen") }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (message.isNotEmpty()) Text(message)
+    }
+    found?.let { list -> RestoreDialog(list, { found = null }) { repo.restore(it); found = null; message = "Stand vom ${LocalDate.parse(it.date).de()} zurückgeholt." } }
+}
+
+/** Zuerst den Tag wählen, dann bestätigen. */
+@Composable
+fun RestoreDialog(list: List<AutoBackup.Snapshot>, close: () -> Unit, apply: (AutoBackup.Snapshot) -> Unit) {
+    val store by LocalContext.current.repo.store.collectAsState()
+    val differences = remember(store, list) { list.map { AutoBackup.differences(store, it.store) } }
+    var chosen by remember { mutableStateOf<Int?>(null) }
+    val n = chosen
+    AlertDialog(
+        close,
+        confirmButton = { if (n != null) TextButton({ apply(list[n]) }, Modifier.testTag("restore-ok"), enabled = differences[n] > 0) { Text("Zurückholen") } },
+        dismissButton = { TextButton({ if (n != null) chosen = null else close() }) { Text(if (n != null) "Zurück" else "Abbrechen") } },
+        title = { Text(if (n == null) "Welcher Stand?" else "Stand vom ${LocalDate.parse(list[n].date).de()} zurückholen?") },
+        text = {
+            if (n == null) Column {
+                list.forEachIndexed { i, s ->
+                    TextButton({ chosen = i }, Modifier.fillMaxWidth().testTag("snapshot-$i")) {
+                        Text("${LocalDate.parse(s.date).de()} · " + if (differences[i] == 0) "wie jetzt" else "${differences[i]} anders als jetzt")
+                    }
+                }
+            } else Text(if (differences[n] == 0) "Dieser Stand ist derselbe wie jetzt."
+                else (if (differences[n] == 1) "1 Eintrag wird" else "${differences[n]} Einträge werden") + " auf beiden Handys auf diesen Stand gesetzt, auch seither Geändertes und Gelöschtes. Was seither neu dazukam, bleibt.")
+        },
+    )
+}
+
 @Composable
 private fun ExportSection() {
     val context = LocalContext.current

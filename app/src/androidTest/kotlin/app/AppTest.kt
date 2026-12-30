@@ -406,6 +406,15 @@ class BackupTest {
         ui.waitUntil(5_000) { ui.onAllNodes(hasText("1 Eintrag und 1 Datei", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("backup-ok").performClick()
         ui.runOnIdle { assertTrue(ok) }
+
+        // Früheren Stand zurückholen: erst wählen, dann bestätigen
+        val old = AutoBackup.decode(AutoBackup.encode(context.repo.store.value, LocalDate.now().minusDays(7)))
+        context.repo.edit("n", Types.NOTE, mapOf(K.TITLE to "Verändert"))
+        ui.activity.runOnUiThread { ui.activity.setContent { RestoreDialog(listOf(old), {}) { context.repo.restore(it) } } }
+        ui.waitUntil(5_000) { ui.onAllNodesWithTag("snapshot-0").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("snapshot-0").assertTextContains("1 anders als jetzt", substring = true).performClick()
+        ui.onNodeWithTag("restore-ok").performClick()
+        ui.runOnIdle { assertEquals("Aus dem Export", context.repo.store.value.records["n"]!![K.TITLE]) }
     }
 }
 
@@ -545,6 +554,7 @@ class DeviceTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val start = LocalDate.now().plusDays(5).atTime(14, 0)
         context.repo.edit("t", Types.APPOINTMENT, mapOf(K.TITLE to "Geheimer Termin", K.DATE to "${start.toLocalDate()}", K.TIME to "14:00"))
+        context.repo.flush()
         fun LocalDateTime.ms() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         fun active() = manager.activeNotifications.filter { it.notification.extras.getString("android.title") == "Geheimer Termin" }
 
@@ -566,6 +576,7 @@ class DeviceTest {
         val before = context.repo.store.value.records[SETTINGS_ID]
         MainActivity.visible = true // der Aufruf in edit soll hier noch nichts melden
         context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to "${LocalDate.now().plusDays(123)}", K.BIRTH to ""))
+        context.repo.flush()
         context.repo.prefs.knownHints = emptySet()
         MainActivity.visible = false
         ReminderScheduler.run(context, noon)
@@ -576,6 +587,15 @@ class DeviceTest {
         Thread.sleep(1000)
         assertTrue(active().isEmpty())
         before?.let { context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to it[K.EDD], K.BIRTH to it[K.BIRTH])) }
+    }
+
+    @Test fun aenderungenKommenAufDiePlatte() {
+        val file = java.io.File(context.filesDir, "sprout.json")
+        repeat(200) { context.repo.edit("viele", Types.NOTE, mapOf(K.TITLE to "Stand $it")) }
+        context.repo.flush()
+        assertEquals("Stand 199", StoreCodec.decode(file.readText()).records["viele"]!![K.TITLE])
+        assertEquals("", context.repo.diskError.value)
+        context.repo.edit("viele", Types.NOTE, mapOf(K.DELETED to "1"))
     }
 
     @Test fun widgetZeigtWocheUndTermin() {
@@ -649,6 +669,7 @@ class DeviceTest {
 class BeforeUpdate {
     @Test fun datenAnlegen() {
         context.repo.edit("bleibt", Types.NOTE, mapOf(K.TITLE to "Bleibt erhalten"))
+        context.repo.flush() // macht die App sonst beim Verlassen
         context.repo.prefs.refreshToken = "token-bleibt"
     }
 }

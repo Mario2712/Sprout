@@ -40,6 +40,8 @@ Status: **Entwurf, wartet auf Freigabe**
 - **Notizen und Dokumente:** alles ohne eigenen Termin, auch Fotos und PDFs.
 - **Import:** Einträge aus einer JSON-Datei (Format: `Import.kt`), mit Vorschau. Eigene Eingaben haben Vorrang.
   Persönliche Importdateien gehören nicht ins Repo.
+- **Automatische Sicherung:** wöchentlich alle Einträge nach `Sicherungen/` in der Dropbox, vier Stände reihum. Zurückholen in den
+  Einstellungen; seither Neues bleibt.
 - **Export:** alle Einträge, Fotos und PDFs in einer ZIP-Datei (Format: `Backup.kt`), unverschlüsselt. Übernahme in den
   Einstellungen oder bei der Einrichtung, z. B. von Sprout Debug nach Sprout. Je Feld gewinnt die jüngere Eingabe.
 - **Zuerst:** Kontakte, Notizen. **Nach der Geburt:** Impfungen, Wachstum.

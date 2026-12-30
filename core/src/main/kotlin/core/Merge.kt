@@ -34,7 +34,8 @@ object Merge {
 
     /** Schreibt nur tatsächlich geänderte Felder. Geht auch bei falsch gehender Uhr nie hinter Gesehenes zurück. */
     fun edit(store: Store, id: String, type: String, changes: Map<String, String>, now: Long, by: String): Store {
-        val shown = Catalog.effective(store)[id]
+        // Nur dieser eine Eintrag samt Vorgabe, nicht der ganze Bestand: läuft bei jedem Antippen.
+        val shown = store.records[id].let { own -> Catalog.base[id]?.let { base -> own?.let { record(base, it) } ?: base } ?: own }
         val stored = store.records[id] ?: Record(id, type)
         val changed = changes.filter { (k, v) -> shown?.get(k).orEmpty() != v }
         if (changed.isEmpty() && store.records.containsKey(id)) return store
@@ -51,7 +52,7 @@ object Merge {
             r.type != Types.FILE || r[K.UPLOADED] == "1" && r[K.REMOVED] != "1" && r[K.PARENT] in shown
         }.filter { r ->
             val old = before.records[r.id]?.fields.orEmpty()
-            r.fields.any { (k, f) -> f.by != me && old[k] != f }
+            r.fields.any { (k, f) -> f.by != me && !AutoBackup.isInternal(k) && old[k] != f }
         }.mapNotNull { shown[it.id] }
     }
 

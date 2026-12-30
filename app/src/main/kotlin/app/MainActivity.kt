@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         visible = false
+        repo.flush()
         super.onStop()
     }
 
@@ -161,6 +162,7 @@ private fun AppContent(requested: MutableState<String?>, light: Boolean, setLigh
     val store by repo.store.collectAsState()
     val syncError by repo.syncError.collectAsState()
     val fileError by repo.fileError.collectAsState()
+    val diskError by repo.diskError.collectAsState()
     val items = remember(store) { Catalog.effective(store) }
     val timeline = Timeline.of(items[SETTINGS_ID])
 
@@ -242,7 +244,7 @@ private fun AppContent(requested: MutableState<String?>, light: Boolean, setLigh
         },
     ) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad)) {
-            (syncError.ifEmpty { fileError }).let { if (it.isNotEmpty()) Banner(it) }
+            (diskError.ifEmpty { syncError.ifEmpty { fileError } }).let { if (it.isNotEmpty()) Banner(it) }
             HintCard(tab)
             views.SaveableStateProvider(tab.name) { when (tab) {
                 Tab.HOME -> HomeScreen(items, timeline, open, add, { screen = Screen.CHECKS }) { tab = it }

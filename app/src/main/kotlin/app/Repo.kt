@@ -14,8 +14,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.security.KeyStore
+import java.time.LocalDate
 import java.time.LocalTime
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -48,7 +53,7 @@ class Repo(private val context: Context) {
 
     val box = FileBox(context.filesDir, context.cacheDir)
     private val fileLock = Any()
-    private val fileSync = FileSync(box, REMOTE_DIR, { store.value }, { id, changes -> edit(id, Types.FILE, changes) })
+    private val fileSync = FileSync(box, REMOTE_DIR, { store.value }, { id, changes -> edit(id, Types.FILE, changes); flush() })
 
     /** Zählt hoch, wenn neue Vorschauen auf dem Handy liegen. */
     val filesRevision = MutableStateFlow(0)
@@ -58,20 +63,49 @@ class Repo(private val context: Context) {
     private fun load(): Store =
         if (file.baseFile.exists()) StoreCodec.decode(file.readFully().decodeToString()) else Store()
 
-    private fun change(f: (Store) -> Store): Store = synchronized(lock) {
-        val new = f(_store.value)
-        if (new != _store.value) {
-            val out = file.startWrite()
-            try {
-                out.write(StoreCodec.encode(new).toByteArray())
-                file.finishWrite(out)
-            } catch (e: Exception) {
-                file.failWrite(out)
-                throw e
-            }
+    /** Meldung, wenn sich nichts auf dem Handy speichern lässt, z. B. bei vollem Speicher. */
+    val diskError = MutableStateFlow("")
+
+    /** Schreiben, Erinnerungen und Widget: nacheinander im Hintergrund, damit beim Antippen nichts wartet. */
+    private val background = Executors.newSingleThreadExecutor()
+    private val scheduled = AtomicBoolean()
+
+    /** Gilt sofort im Speicher; auf die Platte kommt immer der neueste Stand, mehrere Änderungen in einem Schritt. */
+    private fun change(f: (Store) -> Store): Store {
+        val new = synchronized(lock) {
+            val new = f(_store.value)
+            if (new == _store.value) return new
             _store.value = new
+            new
         }
-        new
+        if (scheduled.compareAndSet(false, true)) background.execute {
+            scheduled.set(false)
+            write(_store.value)
+            ReminderScheduler.run(context)
+        }
+        return new
+    }
+
+    private fun write(store: Store) {
+        var out: java.io.FileOutputStream? = null
+        try {
+            out = file.startWrite()
+            out.write(StoreCodec.encode(store).toByteArray())
+            file.finishWrite(out)
+            diskError.value = ""
+        } catch (e: java.io.IOException) {
+            out?.let(file::failWrite)
+            diskError.value = "Änderungen lassen sich nicht auf dem Handy speichern. Ist der Speicher voll?"
+        }
+    }
+
+    /** Wartet, bis alles auf der Platte ist: bevor die App in den Hintergrund geht und bevor Dateien verschoben werden. */
+    fun flush() {
+        try {
+            background.submit {}.get(10, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            // Der Schreibvorgang läuft weiter.
+        }
     }
 
     class Undo(val text: String, val run: () -> Unit)
@@ -86,7 +120,6 @@ class Repo(private val context: Context) {
 
     fun edit(id: String, type: String, changes: Map<String, String>) {
         change { Merge.edit(it, id, type, changes, System.currentTimeMillis(), prefs.author) }
-        ReminderScheduler.run(context)
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
@@ -102,7 +135,6 @@ class Repo(private val context: Context) {
 
     fun import(items: List<Import.Item>) {
         change { Import.apply(it, items, System.currentTimeMillis(), prefs.author) }
-        ReminderScheduler.run(context)
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
@@ -128,7 +160,7 @@ class Repo(private val context: Context) {
         }
         discardBackup()
         filesRevision.value++
-        ReminderScheduler.run(context)
+        flush()
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
@@ -140,10 +172,11 @@ class Repo(private val context: Context) {
             val merged = Sync(client, REMOTE_FILE, LEGACY_FILE).run(before)
             // Inzwischen kann hier weitergetippt worden sein, daher nochmals zusammenführen.
             val after = change { Merge.stores(it, merged) }
-            ReminderScheduler.run(context)
+            flush()
             prefs.lastSync = System.currentTimeMillis()
             syncError.value = ""
             if (fileSync.pending()) Work.files(context)
+            runCatching { backUp(client, after) } // klappt sonst beim nächsten Abgleich
             Merge.changedByOthers(before, after, prefs.author)
         } catch (e: Exception) {
             syncError.value = when (e) {
@@ -152,6 +185,40 @@ class Repo(private val context: Context) {
             }
             throw e
         }
+    }
+
+    private fun backUp(client: DropboxClient, store: Store) {
+        val today = LocalDate.now()
+        if (!AutoBackup.due(store, today)) return
+        val slot = AutoBackup.nextSlot(store)
+        val tmp = File.createTempFile("sicherung", null, context.cacheDir)
+        try {
+            tmp.writeText(AutoBackup.encode(store, today))
+            client.put(AutoBackup.path(REMOTE_DIR, slot), tmp)
+        } finally {
+            tmp.delete()
+        }
+        // Das andere Handy sieht das Datum und sichert diese Woche nicht noch einmal.
+        edit(SETTINGS_ID, Types.SETTINGS, mapOf(AutoBackup.DATE to "$today", AutoBackup.SLOT to "$slot"))
+    }
+
+    /** Netzwerk! Vorhandene Sicherungen, neueste zuerst. Unlesbare werden übersprungen. */
+    fun backups(): List<AutoBackup.Snapshot> {
+        val client = dropbox() ?: return emptyList()
+        val tmp = File.createTempFile("sicherung", null, context.cacheDir)
+        try {
+            return (0 until AutoBackup.SLOTS).mapNotNull { slot ->
+                if (client.get(AutoBackup.path(REMOTE_DIR, slot), tmp)) runCatching { AutoBackup.decode(tmp.readText()) }.getOrNull() else null
+            }.sortedByDescending { it.date }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    fun restore(old: AutoBackup.Snapshot) {
+        change { AutoBackup.restore(it, old.store, System.currentTimeMillis(), prefs.author) }
+        filesRevision.value++
+        if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
     /** Netzwerk! Eigene Sperre, damit große Fotos den Abgleich der Einträge nicht aufhalten. */

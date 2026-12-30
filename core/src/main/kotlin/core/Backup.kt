@@ -123,6 +123,10 @@ object Backup {
     /** Je Feld gewinnt die jüngere Eingabe. Dateien gelten hier als noch nicht hochgeladen. */
     fun merge(current: Store, c: Content): Store = Merge.stores(
         current,
-        c.store.copy(records = c.store.records.mapValues { (_, r) -> if (r.type == Types.FILE) r.copy(fields = r.fields - K.UPLOADED) else r }),
+        c.store.copy(records = c.store.records.mapValues { (_, r) -> when (r.type) {
+            Types.FILE -> r.copy(fields = r.fields - K.UPLOADED)
+            Types.SETTINGS -> r.copy(fields = r.fields.filterKeys { !AutoBackup.isInternal(it) })
+            else -> r
+        } }),
     )
 }
