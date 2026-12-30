@@ -99,11 +99,14 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
         axis.origin = (before - dx / width * axis.span).coerceIn(limits)
         (before - axis.origin) / axis.span * width
     }
+    val list = rememberLazyListState()
     fun moveTo(m: YearMonth) {
         scope.launch {
             val target = axis.day(m.atDay(1)).coerceIn(limits)
             scroll.animateScrollBy((axis.origin - target) / axis.span * width)
             axis.origin = target
+            // „Heute“ zeigt auch die obersten Zeilen wieder, egal wohin man vorher geschoben hat.
+            if (m == YearMonth.from(today)) list.scrollToItem(0)
         }
     }
 
@@ -119,7 +122,6 @@ fun GanttView(items: Map<String, Record>, t: Timeline, today: LocalDate, open: (
         val (from, to) = axis.first to axis.last
         all.mapValues { (_, bars) -> bars.filter { it.to >= from && it.from <= to || it.entry.record.id in kept } }.filterValues { it.isNotEmpty() }
     } }
-    val list = rememberLazyListState()
     KeepHeight(list, lanes.flatMap { (lane, bars) -> listOf(lane.name) + if (lane.name in closed) emptyList<String>() else bars.map { it.entry.record.id } })
     val ticks by remember(axis) { derivedStateOf {
         val months = generateSequence(YearMonth.from(axis.first)) { it.plusMonths(1) }.takeWhile { it <= YearMonth.from(axis.last) }.toList()

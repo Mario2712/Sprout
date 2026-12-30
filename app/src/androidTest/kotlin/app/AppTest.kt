@@ -158,16 +158,20 @@ class UiTest {
         repeat(4) { ui.onNodeWithTag("gantt").performTouchInput { swipeLeft() } }
         ui.waitUntil(5_000) { ui.onAllNodesWithTag("bar-exam:su5").fetchSemanticsNodes().isEmpty() }
         ui.onNode(hasText("Heute") and hasClickAction() and !hasTestTag("tab-HOME")).performClick()
-        waitFor(hasTestTag("bar-exam:su5"))
+        // Wieder beim heutigen Monat und ganz oben in der Liste
+        ui.waitUntil(10_000) { shown(hasTestTag("month-$thisMonth")).size == 1 && shown(hasText("Untersuchungen und Termine")).size == 1 }
         ui.waitForIdle()
+        scrollTo(hasTestTag("bar-exam:su5")).assertExists()
         // Zurück geht es nur bis 0+0
         val start = java.time.YearMonth.from(LocalDate.now().minusDays(280))
         repeat(5) { ui.onNodeWithTag("gantt").performTouchInput { swipeRight() } }
         waitFor(hasTestTag("month-$start"))
         ui.onNodeWithTag("month-${start.minusMonths(1)}").assertDoesNotExist()
         ui.onNode(hasText("Heute") and hasClickAction() and !hasTestTag("tab-HOME")).performClick()
-        waitFor(hasTestTag("bar-exam:su5"))
+        // Wieder beim heutigen Monat und ganz oben in der Liste
+        ui.waitUntil(10_000) { shown(hasTestTag("month-$thisMonth")).size == 1 && shown(hasText("Untersuchungen und Termine")).size == 1 }
         ui.waitForIdle()
+        scrollTo(hasTestTag("bar-exam:su5")).assertExists()
         scrollTo(hasTestTag("bar-exam:su5")).assertExists()
         ui.onNodeWithTag("month-${java.time.YearMonth.now()}").performClick()
         scrollTo(hasTestTag("bar-exam:su5")).assertExists()
