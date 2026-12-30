@@ -3,6 +3,7 @@ package at.sprout.app
 import android.Manifest
 import android.app.NotificationManager
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
