@@ -398,6 +398,7 @@ class BackupTest {
         assertEquals("Aus dem Export", r.store.records["n"]!![K.TITLE])
         assertArrayEquals(source.readBytes(), r.file("f1").readBytes())
         ui.onNodeWithTag("settings").performClick()
+        ui.onNodeWithTag("list").performScrollToNode(hasTestTag("export"))
         ui.onNodeWithTag("export").assertIsEnabled()
 
         var ok = false
