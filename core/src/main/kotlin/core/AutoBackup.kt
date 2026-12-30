@@ -56,7 +56,7 @@ object AutoBackup {
         val base = Catalog.base[r.id]
         val keys = when {
             // Eine Datei ist da oder weg; alles andere verwaltet die App selbst.
-            r.type == Types.FILE && cur != null -> if (cur[K.REMOVED] == "1") emptySet() else setOf(K.DELETED)
+            r.type == Types.FILE && cur != null -> if (cur[K.REMOVED] == "1") emptySet() else setOf(K.DELETED, K.PURGED)
             else -> r.fields.keys + cur?.fields?.keys.orEmpty()
         }
         val changes = keys.filterNot(::isInternal).associateWith { k -> r.fields[k]?.v ?: base?.get(k).orEmpty() }

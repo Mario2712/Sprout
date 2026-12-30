@@ -162,6 +162,23 @@ class FilesTest {
         assertFalse(a.sync.pending())
     }
 
+    @Test fun `Papierkorb leeren gibt den Platz sofort frei`() {
+        a.edit("p", Types.NOTE, mapOf(K.TITLE to "Notiz")); a.add("f1"); a.add("f2"); a.sync.run(blobs); a.meet(b); b.sync.run(blobs)
+        assertEquals(0, Files.inTrash(a.store.records))
+        a.edit("f1", Types.FILE, mapOf(K.DELETED to "1"))
+        assertEquals(Files.size(a.store.records["f1"]!!), Files.inTrash(a.store.records))
+        a.sync.run(blobs); assertEquals(4, blobs.files.size) // noch im Papierkorb
+        a.edit("f1", Types.FILE, mapOf(K.PURGED to "1")); a.sync.run(blobs)
+        assertEquals(2, blobs.files.size); assertEquals(0, Files.inTrash(a.store.records))
+        // Ganzer Eintrag: die Datei geht mit, auch das andere Handy räumt auf und nichts kommt zurück
+        a.edit("p", Types.NOTE, mapOf(K.DELETED to "1")); a.edit("p", Types.NOTE, mapOf(K.PURGED to "1")); a.sync.run(blobs); a.meet(b); b.sync.run(blobs)
+        assertTrue(blobs.files.isEmpty()); assertFalse(b.box.preview("f2").exists())
+        assertEquals("", b.store.records["p"]!![K.TITLE]); assertTrue(b.store.records["p"]!!.deleted)
+        // Wiederhergestellt und später erneut gelöscht: wieder normaler Papierkorb
+        val again = Merge.edit(Merge.edit(b.store, "p", Types.NOTE, mapOf(K.DELETED to "", K.TITLE to "Neu"), 5_000, "B"), "p", Types.NOTE, mapOf(K.DELETED to "1"), 6_000, "B")
+        assertFalse(Merge.isPurged(again.records["p"]!!, 6_001)); assertEquals("Neu", Merge.purge(again, 6_001).records["p"]!![K.TITLE])
+    }
+
     @Test fun `Hinweis ans andere Handy erst, wenn die Datei da ist`() {
         a.add("f1", "exam:us1"); a.add("f2", "noch-nicht-gespeichert")
         assertTrue(Merge.changedByOthers(Store(), a.store, "B").isEmpty())

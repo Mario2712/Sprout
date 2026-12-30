@@ -66,7 +66,7 @@ object Files {
         size <= 0 -> "Die Datei ist leer."
         kind == null -> "Nur Fotos und PDFs sind möglich."
         of(records, parent).size >= MAX_PER_ENTRY -> "Mehr als $MAX_PER_ENTRY Dateien je Eintrag sind nicht möglich."
-        used(records) + size > MAX_TOTAL -> "Der Speicher von 1 GB ist voll. Gelöschte Dateien geben ihren Platz erst nach 30 Tagen frei."
+        used(records) + size > MAX_TOTAL -> "Der Speicher von 1 GB ist voll. Leert den Papierkorb in den Einstellungen, um Platz zu schaffen."
         else -> null
     }
 
@@ -82,9 +82,12 @@ object Files {
         !r.deleted && isValid(r) && r[K.PARENT] !in items && now - (r.fields[K.PATH]?.t ?: now) > 24L * 60 * 60 * 1000
     }
 
-    /** Dateien, deren Löschung (oder die ihres Eintrags) mehr als 30 Tage her ist. */
+    /** Platz, den Dateien im Papierkorb noch belegen, auch die gelöschter Einträge */
+    fun inTrash(records: Map<String, Record>): Long = used(records) - all(records).sumOf(::size)
+
+    /** Dateien, die selbst oder deren Eintrag endgültig gelöscht sind. */
     fun expired(records: Map<String, Record>, now: Long): List<Record> {
-        fun gone(r: Record?) = r?.fields?.get(K.DELETED)?.let { it.v == "1" && now - it.t > Merge.TRASH_MILLIS } == true
+        fun gone(r: Record?) = r != null && Merge.isPurged(r, now)
         return records.values.filter { isValid(it) && it[K.REMOVED] != "1" && (gone(it) || gone(records[it[K.PARENT]])) }
     }
 }

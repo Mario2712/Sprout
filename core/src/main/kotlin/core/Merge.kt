@@ -19,16 +19,18 @@ object Merge {
     fun stores(a: Store, b: Store): Store =
         Store(maxOf(a.version, b.version), a.records.combine(b.records, ::record))
 
-    /** Leert Einträge, die länger als 30 Tage gelöscht sind. Die Löschmarke bleibt, sonst kämen sie zurück. */
+    /** Endgültig gelöscht: seit mehr als 30 Tagen im Papierkorb oder von Hand geleert. Ein späteres Löschen beginnt wieder im Papierkorb. */
+    fun isPurged(r: Record, now: Long): Boolean {
+        val mark = r.fields[K.DELETED]?.takeIf { it.v == "1" } ?: return false
+        return now - mark.t > TRASH_MILLIS || r.fields[K.PURGED]?.let { it.v == "1" && it.t >= mark.t } == true
+    }
+
+    /** Leert endgültig Gelöschtes. Die Löschmarke bleibt, sonst käme es vom anderen Handy zurück. */
     fun purge(store: Store, now: Long): Store = store.copy(
         records = store.records.mapValues { (_, r) ->
-            val mark = r.fields[K.DELETED]
-            if (mark != null && mark.v == "1" && now - mark.t > TRASH_MILLIS) {
-                // Bei Dateien bleibt der Pfad, damit sie auch in der Dropbox gelöscht werden können.
-                r.copy(fields = r.fields.filterKeys { it == K.DELETED || r.type == Types.FILE && it in FILE_KEYS })
-            } else {
-                r
-            }
+            // Bei Dateien bleibt der Pfad, damit sie auch in der Dropbox gelöscht werden können.
+            if (isPurged(r, now)) r.copy(fields = r.fields.filterKeys { it == K.DELETED || it == K.PURGED || r.type == Types.FILE && it in FILE_KEYS })
+            else r
         },
     )
 

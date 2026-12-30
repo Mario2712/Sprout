@@ -289,7 +289,7 @@ private fun FileViewer(r: Record, close: () -> Unit) = Dialog(close, DialogPrope
 
 /** Die letzten Dateien, dahinter „Alle“. */
 @Composable
-fun RecentFiles(items: Map<String, Record>, all: () -> Unit) {
+fun RecentFiles(items: Map<String, Record>, trash: () -> Unit, all: () -> Unit) {
     val files = remember(items) { Files.all(items) }
     var shown by remember { mutableStateOf<String?>(null) }
     Column {
@@ -297,8 +297,11 @@ fun RecentFiles(items: Map<String, Record>, all: () -> Unit) {
             files.take(3).forEach { r -> key(r.id) { Thumb(r, Modifier.weight(1f).aspectRatio(1f)) { shown = r.id } } }
             repeat(3 - files.size) { Spacer(Modifier.weight(1f)) }
         }
-        TextButton(all, Modifier.testTag("all-files")) { Text("Alle ansehen (${files.size}) · ${megabytes(Files.used(items))} von 1 GB") }
-        if (Files.nearlyFull(items)) Text("Der Speicher ist fast voll. Lösche nicht mehr benötigte Dateien; ihr Platz wird nach 30 Tagen frei.",
+        if (files.isEmpty()) Text("Noch keine. Fotos und PDFs hängt ihr direkt an einen Termin, eine Aufgabe oder eine Notiz.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else TextButton(all, Modifier.testTag("all-files")) { Text("Alle ansehen (${files.size}) · ${megabytes(Files.used(items) - Files.inTrash(items))} von 1 GB") }
+        val gone = Files.inTrash(items)
+        if (gone > 0) TextButton(trash, Modifier.testTag("trash-size")) { Text("Papierkorb belegt noch ${megabytes(gone)}") }
+        if (Files.nearlyFull(items)) Text("Der Speicher ist fast voll. Lösche nicht mehr benötigte Dateien und leere danach den Papierkorb.",
             color = MaterialTheme.colorScheme.error)
     }
     shown?.let { id -> items[id]?.takeIf { !it.deleted }?.let { FileViewer(it) { shown = null } } }

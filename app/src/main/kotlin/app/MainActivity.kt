@@ -200,13 +200,14 @@ private fun AppContent(requested: MutableState<String?>, light: Boolean, setLigh
         views.SaveableStateProvider("screen-${s.name}") {
             when (s) {
                 Screen.SEARCH -> Overlay("Suche", close) { SearchScreen(items, open) }
-                Screen.SETTINGS -> Overlay("Einstellungen", close) { SettingsScreen(items, timeline, open, light, setLight) }
+                Screen.SETTINGS -> Overlay("Einstellungen", close) { SettingsScreen(items, timeline, open, light, setLight) { screen = it } }
                 Screen.EMERGENCY -> EmergencyScreen(items, add, open, close)
                 Screen.FILES -> FilesScreen(items, close)
                 Screen.CARE -> Overlay("Untersuchungen und Impfungen", close) { ExamsScreen(visible, timeline, open, add) }
                 Screen.LEAVE -> Overlay("Karenz und Geld", close) { LeaveScreen(items, timeline, open, add) }
                 Screen.CHECKS -> Overlay("Hinweise", close) { ChecksScreen(items, timeline, open) { screen = Screen.LEAVE } }
                 Screen.NOTES -> Overlay("Notizen und Dokumente", close) { NotesScreen(items, open, add) }
+                Screen.TRASH -> Overlay("Papierkorb", close) { TrashScreen(items) }
                 Screen.HELP -> Overlay("Hilfe", close) { HelpScreen() }
             }
         }

@@ -67,6 +67,8 @@ object K {
     const val SIZE = "size"
     const val UPLOADED = "uploaded"
     const val REMOVED = "removed"
+    /** Von Hand endgültig gelöscht, ohne die 30 Tage abzuwarten */
+    const val PURGED = "purged"
     const val END = "end"
     /** Frage: Kennung des Termins, zu dem sie gehört */
     const val EVENT = "event"

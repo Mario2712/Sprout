@@ -123,8 +123,29 @@ class Repo(private val context: Context) {
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
+    /** Endgültig löschen, ohne die 30 Tage abzuwarten. Dateien verschwinden beim nächsten Abgleich auch aus der Dropbox. */
+    fun purge(chosen: List<Record>) {
+        if (chosen.isEmpty()) return
+        // Die Dateien eines Eintrags gehen mit.
+        val ids = chosen.map { it.id }.toSet()
+        val records = chosen + store.value.records.values.filter { it.type == Types.FILE && it[K.PARENT] in ids && it.id !in ids }
+        val connected = prefs.refreshToken != null
+        change { store ->
+            val now = maxOf(System.currentTimeMillis(), records.maxOf { it.fields[K.DELETED]?.t ?: 0 })
+            Merge.purge(records.fold(store) { s, r ->
+                val deleted = Merge.edit(s, r.id, r.type, mapOf(K.DELETED to "1"), now, prefs.author)
+                val mark = maxOf(now, deleted.records.getValue(r.id).fields[K.DELETED]?.t ?: now)
+                // Ohne Dropbox gibt es nichts mehr abzuwarten, der Platz ist gleich frei.
+                val local = if (r.type == Types.FILE && !connected) mapOf(K.REMOVED to "1") else emptyMap()
+                Merge.edit(deleted, r.id, r.type, mapOf(K.PURGED to "1") + local, mark, prefs.author)
+            }, now)
+        }
+        if (connected) Work.syncSoon(context)
+        else records.filter { it.type == Types.FILE && Files.isValid(it) }.forEach { box.preview(it.id).delete(); box.outbox(it.id).delete(); box.original(it).delete() }
+    }
+
     /** Räumt Dateien weg, deren Eintrag nie gespeichert wurde. */
-    fun cleanUp() = Files.orphans(Catalog.effective(store.value), System.currentTimeMillis()).forEach { edit(it.id, Types.FILE, mapOf(K.DELETED to "1")) }
+    fun cleanUp() = Files.orphans(Catalog.effective(store.value), System.currentTimeMillis()).let(::purge)
 
     /** Der neue Eintrag übernimmt die Dateien, der alte kommt in den Papierkorb. */
     fun replace(old: String, new: String) {

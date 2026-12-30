@@ -40,6 +40,7 @@ Status: **Entwurf, wartet auf Freigabe**
 - **Notizen und Dokumente:** alles ohne eigenen Termin, auch Fotos und PDFs.
 - **Import:** Einträge aus einer JSON-Datei (Format: `Import.kt`), mit Vorschau. Eigene Eingaben haben Vorrang.
   Persönliche Importdateien gehören nicht ins Repo.
+- **Papierkorb:** 30 Tage, einzeln oder ganz endgültig löschbar; Dateien verschwinden dann auch aus der Dropbox.
 - **Automatische Sicherung:** wöchentlich alle Einträge nach `Sicherungen/` in der Dropbox, vier Stände reihum. Zurückholen in den
   Einstellungen; seither Neues bleibt.
 - **Export:** alle Einträge, Fotos und PDFs in einer ZIP-Datei (Format: `Backup.kt`), unverschlüsselt. Übernahme in den

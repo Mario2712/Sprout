@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import at.sprout.core.*
 
 /** Ansichten, die sich über die vier Bereiche legen. */
-enum class Screen { SEARCH, SETTINGS, EMERGENCY, FILES, CARE, LEAVE, NOTES, CHECKS, HELP }
+enum class Screen { SEARCH, SETTINGS, EMERGENCY, FILES, CARE, LEAVE, NOTES, CHECKS, HELP, TRASH }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +66,7 @@ fun AkteScreen(items: Map<String, Record>, open: (Record) -> Unit, go: (Screen) 
             }
         }
         item { Header("Fotos und Befunde") }
-        item { RecentFiles(items) { go(Screen.FILES) } }
+        item { RecentFiles(items, { go(Screen.TRASH) }) { go(Screen.FILES) } }
         item { AkteRow(Icons.Default.Favorite, "Untersuchungen und Impfungen", "Alle, auch die erledigten", Screen.CARE, go) }
         item { AkteRow(Icons.Default.DateRange, "Karenz und Geld", "Mutterschutz, Papamonat, Karenz, Behörden", Screen.LEAVE, go) }
         item { AkteRow(Icons.Default.Call, "Kontakte und Notfall", "Ordination, Hebamme, Klinik, Notrufe", Screen.EMERGENCY, go) }
@@ -101,7 +101,7 @@ fun NotesScreen(items: Map<String, Record>, open: (Record) -> Unit, add: (Editin
     AddButton { add(Editing(newId(), Types.NOTE)) }
 }
 
-private fun typeLabel(r: Record) = when (r.type) {
+fun typeLabel(r: Record) = when (r.type) {
     Types.EXAM -> if (Catalog.exam(r.id)?.vaccine == true) "Impfung" else "Untersuchung"
     Types.APPOINTMENT -> "Termin"
     Types.SHOPPING -> "Besorgung"
@@ -233,7 +233,7 @@ fun HelpScreen() = LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPad
         Header("Etwas eintragen")
         HelpItem(Icons.Default.Add, "Plus", "Termin: hat einen festen Tag. Aufgabe: bis zu einem Tag zu erledigen. Besorgung: etwas zum Kaufen oder Ausleihen.")
         HelpItem(Icons.Default.Edit, "Ändern", "Eintrag antippen, ändern, speichern. Alles unter „Optional“ könnt ihr leer lassen.")
-        HelpItem(Icons.Default.Delete, "Löschen", "Gelöschtes liegt 30 Tage im Papierkorb, ganz unten in den Einstellungen.")
+        HelpItem(Icons.Default.Delete, "Löschen", "Gelöschtes liegt 30 Tage im Papierkorb, ganz unten in den Einstellungen. Dort könnt ihr es zurückholen oder sofort endgültig löschen.")
         Header("Was bedeuten die Zeichen?")
         HelpItem(PeopleIcon, "Zuständig", "Ein Buchstabe steht für eine Person, zwei Figuren für euch beide.")
         HelpItem(Icons.Default.DateRange, "Im Zeitstrahl", "Balken = möglicher Zeitraum, Punkt = vereinbarter Termin, Raute = Frist einer Aufgabe. Einen Monat oben antippen vergrößert ihn.")

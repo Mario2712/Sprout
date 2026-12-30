@@ -80,8 +80,21 @@ class UiTest {
         ui.onNodeWithContentDescription("In den Papierkorb").performClick()
         ui.onNodeWithTag("tab-FILE").performClick()
         ui.onNodeWithTag("settings").performClick()
+        scrollTo(hasTestTag("trash")).performClick()
         scrollTo(hasText("Wiederherstellen")).performClick()
         assertFalse(context.repo.store.value.records[id]!!.deleted)
+        // Endgültig löschen fragt nach und leert den Eintrag
+        context.repo.edit("muell", Types.NOTE, mapOf(K.TITLE to "Müll", K.NOTE to "geheim"))
+        context.repo.edit("muell", Types.NOTE, mapOf(K.DELETED to "1"))
+        waitFor(hasTestTag("purge-muell"))
+        scrollTo(hasTestTag("purge-muell")).performClick()
+        ui.onNodeWithText("Abbrechen").performClick()
+        assertEquals("Müll", context.repo.store.value.records["muell"]!![K.TITLE])
+        scrollTo(hasTestTag("empty-trash")).performClick()
+        ui.onNodeWithTag("purge-ok").performClick()
+        assertEquals("", context.repo.store.value.records["muell"]!![K.NOTE])
+        assertTrue(context.repo.store.value.records["muell"]!!.deleted)
+        ui.onNodeWithTag("purge-muell").assertDoesNotExist()
         ui.onNodeWithContentDescription("Zurück").performClick()
 
         // Suche öffnet den gefundenen Eintrag
@@ -286,6 +299,7 @@ class UiTest {
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithText("Verwerfen").performClick()
         assertTrue(context.repo.store.value.records[dropped]!!.deleted)
+        assertFalse(context.repo.box.outbox(dropped).exists())
 
         // Fragen erscheinen beim Termin, Zeiträume brauchen Beginn und Ende
         ui.onNodeWithTag("new").performClick()
@@ -530,6 +544,7 @@ class ScreenshotTest {
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("tab-HOME").performClick()
         ui.onNodeWithTag("settings").performClick(); shot("einstellungen")
+        ui.onNodeWithTag("list").performScrollToNode(hasTestTag("trash")); ui.onNodeWithTag("trash").performClick(); shot("papierkorb")
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithTag("emergency").performClick(); shot("notfall")
         ui.onNodeWithContentDescription("Zurück").performClick()

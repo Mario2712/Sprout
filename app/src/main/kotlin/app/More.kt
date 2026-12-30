@@ -54,11 +54,10 @@ fun Onboarding() {
 }
 
 @Composable
-fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, light: Boolean, setLight: (Boolean) -> Unit) {
+fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Unit, light: Boolean, setLight: (Boolean) -> Unit, go: (Screen) -> Unit) {
     val context = LocalContext.current
     val repo = context.repo
     val prefs = repo.prefs
-    val trash = items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && (it.type != Types.FILE || it[K.PARENT] in items) && System.currentTimeMillis() - (it.fields[K.DELETED]?.t ?: 0) < Merge.TRASH_MILLIS }
     LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Header("Geburtstermin") }
         item {
@@ -88,14 +87,10 @@ fun SettingsScreen(items: Map<String, Record>, t: Timeline, open: (Record) -> Un
         item { ImportSection() }
         item { Header("App-Version") }
         item { UpdateSection() }
-        if (trash.isNotEmpty()) {
-            item { Header("Papierkorb (30 Tage)") }
-            items(trash, { "trash" + it.id }) { r ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(r[K.TITLE], Modifier.weight(1f))
-                    TextButton({ repo.edit(r.id, r.type, mapOf(K.DELETED to "")) }) { Text("Wiederherstellen") }
-                }
-            }
+        item { Header("Papierkorb") }
+        item {
+            val n = trash(items).size
+            OutlinedButton({ go(Screen.TRASH) }, Modifier.fillMaxWidth().testTag("trash")) { Text(if (n == 0) "Papierkorb ist leer" else if (n == 1) "1 Eintrag ansehen" else "$n Einträge ansehen") }
         }
         item { Text("Du bist „${prefs.myName}“.", style = MaterialTheme.typography.bodySmall) }
     }
@@ -124,6 +119,54 @@ private fun QuietTime(label: String, key: String, default: String) {
 }
 
 /** Übernimmt vorbereitete Einträge aus einer Datei, erst nach Vorschau und Bestätigung. */
+/** Was sich noch zurückholen lässt, zuletzt Gelöschtes zuerst. */
+fun trash(items: Map<String, Record>): List<Record> {
+    val now = System.currentTimeMillis()
+    return items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && !Merge.isPurged(it, now) && (it.type != Types.FILE || it[K.PARENT] in items && it[K.REMOVED] != "1") }
+        .sortedByDescending { it.fields[K.DELETED]?.t }
+}
+
+@Composable
+fun TrashScreen(items: Map<String, Record>) {
+    val repo = LocalContext.current.repo
+    val rows = trash(items)
+    // Nichts ausgewählt = Frage ist zu
+    var asking by remember { mutableStateOf<List<Record>>(emptyList()) }
+    ScreenList {
+        item("info") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (rows.isEmpty()) "Der Papierkorb ist leer." else "Wird nach 30 Tagen von selbst geleert.", Modifier.weight(1f).padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (rows.isNotEmpty()) TextButton({ asking = rows }, Modifier.testTag("empty-trash")) { Text("Alles löschen") }
+            }
+        }
+        items(rows, { it.id }) { r ->
+            val parent = if (r.type == Types.FILE) items[r[K.PARENT]]?.get(K.TITLE).orEmpty() else ""
+            val sub = listOf(
+                if (parent.isEmpty()) typeLabel(r) else "Datei bei: $parent",
+                if (r.type == Types.FILE) megabytes(Files.size(r)) else "",
+                r.fields[K.DELETED]?.let { "gelöscht am ${it.t.asLocal().toLocalDate().de()}" }.orEmpty(),
+            ).filter { it.isNotEmpty() }.joinToString(" · ")
+            Card(colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 8.dp, 4.dp)) {
+                    Text(r[K.TITLE], style = MaterialTheme.typography.bodyLarge)
+                    Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.align(Alignment.End)) {
+                        TextButton({ asking = listOf(r) }, Modifier.testTag("purge-${r.id}")) { Text("Endgültig löschen", color = MaterialTheme.colorScheme.error) }
+                        TextButton({ repo.edit(r.id, r.type, mapOf(K.DELETED to "")) }) { Text("Wiederherstellen") }
+                    }
+                }
+            }
+        }
+    }
+    if (asking.isNotEmpty()) AlertDialog(
+        { asking = emptyList() },
+        confirmButton = { TextButton({ repo.purge(asking); asking = emptyList() }, Modifier.testTag("purge-ok")) { Text("Endgültig löschen", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ asking = emptyList() }) { Text("Abbrechen") } },
+        title = { Text(if (asking.size == 1) "„${asking.single()[K.TITLE]}“ endgültig löschen?" else "${asking.size} Einträge endgültig löschen?") },
+        text = { Text("Das gilt für beide Handys und lässt sich hier nicht rückgängig machen. Zugehörige Fotos und PDFs werden auch aus der Dropbox entfernt. In den automatischen Sicherungen steht der Text noch bis zu vier Wochen.") },
+    )
+}
+
 @Composable
 private fun AutoBackupSection(settings: Record?) {
     val repo = LocalContext.current.repo

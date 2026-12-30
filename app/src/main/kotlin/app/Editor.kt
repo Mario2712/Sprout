@@ -130,7 +130,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     BackHandler { back() }
 
     fun discard() {
-        newFiles.forEach { context.repo.edit(it.id, Types.FILE, mapOf(K.DELETED to "1")) }
+        context.repo.purge(newFiles)
         close()
     }
 
