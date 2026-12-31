@@ -46,4 +46,7 @@ jobs:
       - name: Veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" sprout-release-*.apk --title "Sprout $VERSION_NAME" --generate-notes
+        run: |
+          # Wird der Tag über „Draft a new release“ angelegt, gibt es das Release schon, nur noch ohne APK.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Sprout $VERSION_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" sprout-release-*.apk
