@@ -51,6 +51,22 @@ def expect(what, exact=False, seconds=15):
     fail(f"„{what}“ nicht gefunden. Zu sehen: {[t for n in nodes() for t in label(n) if t]}")
 
 
+def tab(what):
+    """Die Leiste steht ganz unten; „Heute“ und „Plan“ kommen auch darüber vor."""
+    found = [n for n in nodes() if what in label(n)] or [expect(what, True)]
+    press(max(found, key=lambda n: bounds(n)[1]))
+
+
+def bounds(n):
+    return tuple(map(int, re.findall(r"\d+", n.get("bounds"))))
+
+
+def press(n):
+    x1, y1, x2, y2 = bounds(n)
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    time.sleep(1)
+
+
 def tap(what, exact=True, scroll=False):
     for _ in range(6 if scroll else 1):
         n = find(what, exact)
@@ -59,9 +75,7 @@ def tap(what, exact=True, scroll=False):
         adb("shell", "input", "swipe", "500", "1600", "500", "900", "300")
         time.sleep(1)
     n = n if n is not None else expect(what, exact)
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
-    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-    time.sleep(1)
+    press(n)
 
 
 def hide_keyboard():
@@ -106,16 +120,16 @@ expect("Bei Dropbox anmelden")
 tap("Zurück")
 
 # Alle Bereiche öffnen
-for tab, seen in (("Plan", "Zeitstrahl"), ("Listen", "Besorgungen"), ("Akte", "Karenz und Geld")):
-    tap(tab)
+for area, seen in (("Plan", "Zeitstrahl"), ("Listen", "Besorgungen"), ("Akte", "Karenz und Geld")):
+    tab(area)
     expect(seen)
-tap("Plan")
+tab("Plan")
 for view, seen in (("Monat", "Mo"), ("Vorsorge", "Untersuchungen"), ("Zeitstrahl", "Termin")):
     tap(view)
     expect(seen)
 
 # Eintrag anlegen, dabei drehen: Der offene Eintrag muss erhalten bleiben
-tap("Heute")
+tab("Heute")
 tap("Neuer Eintrag")
 tap("Notiz")
 expect("Neue Notiz")
@@ -132,7 +146,7 @@ tap("Speichern")
 
 # Beenden und neu starten: Die Daten müssen lesbar sein
 start(APP)
-tap("Akte")
+tab("Akte")
 tap("Notizen und Dokumente", scroll=True)
 expect("Probelauf")
 
