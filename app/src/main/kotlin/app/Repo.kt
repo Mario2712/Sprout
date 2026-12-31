@@ -47,7 +47,7 @@ class Repo(private val context: Context) {
     val store: StateFlow<Store> = _store
 
     /** Meldung zum letzten Sync, leer wenn alles passt. */
-    val syncError = MutableStateFlow("")
+    val syncError = MutableStateFlow(if (Prefs(context).loginOutdated) "Die Dropbox-Verbindung wurde umgestellt. Bitte in den Einstellungen einmal neu anmelden." else "")
     val fileError = MutableStateFlow("")
     val prefs = Prefs(context)
 
@@ -58,7 +58,7 @@ class Repo(private val context: Context) {
     /** Zählt hoch, wenn neue Vorschauen auf dem Handy liegen. */
     val filesRevision = MutableStateFlow(0)
 
-    private fun dropbox() = prefs.refreshToken?.let { DropboxClient(BuildConfig.DROPBOX_APP_KEY, it, prefs.folder) }
+    private fun dropbox() = prefs.refreshToken?.let { DropboxClient(BuildConfig.DROPBOX_APP_KEY, it) }
 
     private fun load(): Store =
         if (file.baseFile.exists()) StoreCodec.decode(file.readFully().decodeToString()) else Store()
@@ -194,10 +194,12 @@ class Repo(private val context: Context) {
             // Inzwischen kann hier weitergetippt worden sein, daher nochmals zusammenführen.
             val after = change { Merge.stores(it, merged) }
             flush()
+            // Erster Abgleich nach dem Verbinden: Dort gibt es vielleicht noch gar keine Sicherung.
+            val first = prefs.lastSync == 0L
             prefs.lastSync = System.currentTimeMillis()
             syncError.value = ""
             if (fileSync.pending()) Work.files(context)
-            runCatching { backUp(client, after) } // klappt sonst beim nächsten Abgleich
+            runCatching { backUp(client, after, first) } // klappt sonst beim nächsten Abgleich
             Merge.changedByOthers(before, after, prefs.author)
         } catch (e: Exception) {
             syncError.value = when (e) {
@@ -208,9 +210,9 @@ class Repo(private val context: Context) {
         }
     }
 
-    private fun backUp(client: DropboxClient, store: Store) {
+    private fun backUp(client: DropboxClient, store: Store, first: Boolean) {
         val today = LocalDate.now()
-        if (!AutoBackup.due(store, today)) return
+        if (!AutoBackup.due(store, today) && !(first && Timeline.of(store.records[SETTINGS_ID]) != null)) return
         val slot = AutoBackup.nextSlot(store)
         val tmp = File.createTempFile("sicherung", null, context.cacheDir)
         try {
@@ -297,15 +299,18 @@ class Prefs(context: Context) {
     /** Name plus Geräte-ID, damit gleiche Namen auf zwei Handys unterscheidbar bleiben. */
     val author: String get() = "$myName|$deviceId"
 
-    var refreshToken: String?
-        get() = p.getString("token", null)?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
-        // Sofort auf die Platte: Geht der Zugang verloren, muss das Handy neu verbunden werden.
-        set(v) = p.edit(commit = true) { if (v == null) remove("token") else putString("token", Crypto.encrypt(v)) }
+    /** Ein Zugang gilt nur für die Dropbox-App, mit der er entstanden ist. Hat die App einen neuen Key, zählt der alte nicht mehr. */
+    val loginOutdated: Boolean get() = p.contains("token") && p.getString("tokenKey", null) != BuildConfig.DROPBOX_APP_KEY
 
-    /** Ordner in der Dropbox, leer = Hauptverzeichnis bzw. App-Ordner */
-    var folder: String
-        get() = p.getString("folder", "").orEmpty()
-        set(v) = p.edit(commit = true) { putString("folder", dropboxFolder(v)) }
+    var refreshToken: String?
+        get() = if (loginOutdated) null else p.getString("token", null)?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+        // Sofort auf die Platte: Geht der Zugang verloren, muss das Handy neu verbunden werden.
+        set(v) = p.edit(commit = true) {
+            remove("lastSync")
+            remove("folder") // bis 0.29.0: Ordner in der ganzen Dropbox
+            if (v == null) { remove("token"); remove("tokenKey") }
+            else { putString("token", Crypto.encrypt(v)); putString("tokenKey", BuildConfig.DROPBOX_APP_KEY) }
+        }
 
     var lastSync: Long
         get() = p.getLong("lastSync", 0)

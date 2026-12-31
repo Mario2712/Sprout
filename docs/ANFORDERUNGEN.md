@@ -58,12 +58,9 @@ Status: **Entwurf, wartet auf Freigabe**
 
 ## 5. Dropbox und Dateien
 
-- Bevorzugt: Jede Person nutzt ihr eigenes Dropbox-Konto. Der Baby-Ordner wird mit Bearbeitungsrecht
-  freigegeben, so erreicht das zweite Handy nur ihn und nicht die übrige Dropbox des ersten Kontos.
-- Der Ordner ist auf jedem Handy einstellbar und steht bewusst nicht in diesem Repository. Die App
-  legt ihn nicht selbst an und liest und schreibt nur dort.
-- Zugriffstyp der Dropbox-App: ganze Dropbox, weil freigegebene Ordner mit „App-Ordner“ nicht gehen.
-  Der Zugang eines Handys gilt technisch für das ganze Konto, mit dem es angemeldet ist.
+- Beide Handys nutzen dasselbe Dropbox-Konto. Jedes meldet sich selbst an und hat einen eigenen, einzeln widerrufbaren Zugang.
+- Zugriffstyp der Dropbox-Apps: **App folder**. Sprout erreicht nur `Apps/<Name der Dropbox-App>`, nicht die übrige Dropbox.
+- Die Anmeldung lässt sich auf einem anderen Gerät bestätigen, damit das Passwort nicht auf das zweite Handy muss.
 - Anmeldung per OAuth mit PKCE, ohne App-Secret. [Einrichtung](DROPBOX-EINRICHTEN.md)
 - **Keine zusätzliche Verschlüsselung.** Wer Zugang zum Dropbox-Konto hat, kann die Dateien lesen.
 - Jedes Handy meldet sich selbst an, es werden keine Zugänge übertragen (kein QR-Code). „Trennen“

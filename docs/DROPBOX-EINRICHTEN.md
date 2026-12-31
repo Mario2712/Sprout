@@ -1,40 +1,60 @@
-# Dropbox-App anlegen
+# Dropbox einrichten
 
-Einmalig, im Browser, mit dem Dropbox-Konto, in dem der Baby-Ordner liegt. Einzelne Bezeichnungen
-können bei Dropbox leicht abweichen.
+Einmalig, am besten am PC, mit dem Dropbox-Konto, in dem die Daten liegen sollen. Dauert etwa 10 Minuten.
+Einzelne Bezeichnungen können bei Dropbox leicht abweichen.
+
+## 1. Zwei Dropbox-Apps anlegen
+
+Eine für „Sprout Debug“ zum Testen und eine für „Sprout“. Für jede:
 
 1. <https://www.dropbox.com/developers/apps> öffnen → **Create app**
-2. **Scoped access** wählen, dann **Full Dropbox**. Mit „App folder“ sind freigegebene Ordner nicht möglich.
-3. Einen eindeutigen Namen vergeben, z. B. `Sprout-` plus ein paar zufällige Zeichen.
-4. Unter **Permissions** einschalten und speichern: `files.metadata.read`, `files.metadata.write`,
-   `files.content.read`, `files.content.write`
-5. Unter **Settings** den **App key** kopieren. Das **App secret** wird nicht gebraucht: nirgends
-   eintragen und nicht weitergeben.
-6. Schritte 1–5 für die Debug-App wiederholen, z. B. `Sprout-Debug-…`.
-7. Bei beiden Apps unter **Settings** weitere Nutzer erlauben (**Enable additional users**), damit sich
-   auch das zweite Dropbox-Konto anmelden kann.
-8. In GitHub: **Settings** → **Secrets and variables** → **Actions** → Reiter **Variables**:
+2. **Scoped access** wählen
+3. **App folder** wählen, **nicht** „Full Dropbox“. Das lässt sich später nicht mehr ändern.
+4. Namen vergeben. Er muss weltweit einmalig sein und wird zum Ordnernamen, z. B. `Sprout-Debug-` oder `Sprout-`
+   plus ein paar zufällige Zeichen. → **Create app**
+5. Reiter **Permissions**: `files.metadata.read`, `files.metadata.write`, `files.content.read` und
+   `files.content.write` einschalten → unten **Submit**. Unbedingt vor der ersten Anmeldung in der App.
+6. Reiter **Settings**: **App key** kopieren. Das **App secret** wird nicht gebraucht: nirgends eintragen, nicht weitergeben.
 
-   | Name | Inhalt |
-   |---|---|
-   | `DROPBOX_APP_KEY_RELEASE` | App key der ersten App |
-   | `DROPBOX_APP_KEY_DEBUG` | App key der Debug-App |
+## 2. Keys in GitHub eintragen
 
-## Ordner teilen und Handys verbinden
+Im Repository: **Settings** → **Secrets and variables** → **Actions** → Reiter **Variables**.
+Vorhandene Werte über den Stift ersetzen.
 
-1. Den gemeinsamen Ordner in Dropbox anlegen, z. B. `Familie/Baby`, und mit **„Kann bearbeiten“** für das
-   zweite Konto freigeben. Dort die Einladung annehmen und den Ordner zur Dropbox hinzufügen.
-2. **Erstes Handy:** Geburtstermin eingeben, dann in den Einstellungen (Zahnrad) den Ordner eintragen, z. B. `Familie/Baby`,
-   und bei Dropbox anmelden.
-3. **Zweites Handy:** In der Einrichtung den Namen eingeben und unter „Mit vorhandenen Daten verbinden“
-   den Ordner eintragen, wie er im **eigenen** Konto heißt, meist nur `Baby`. Dann mit dem eigenen
-   Dropbox-Konto anmelden.
+| Name | Inhalt |
+|---|---|
+| `DROPBOX_APP_KEY_DEBUG` | App key der Debug-App |
+| `DROPBOX_APP_KEY_RELEASE` | App key der anderen App |
 
-Darin legt die App selbst einen Unterordner an: `Debug` für „Sprout Debug“, `Release` für „Sprout“.
-In der App nur den gemeinsamen Ordner eintragen, nicht den Unterordner.
-Die Unterordner und ihre Dateien nicht umbenennen, verschieben oder bearbeiten.
+Danach muss die App neu gebaut werden, erst dann kennt sie die neuen Keys.
 
-**Handy verloren:** Auf dropbox.com im betroffenen Konto unter den verbundenen Apps Sprout trennen.
+## 3. Handys verbinden
+
+Beide Handys benutzen **dasselbe** Dropbox-Konto.
+
+1. **Erstes Handy:** Zahnrad → „Gemeinsam nutzen (Dropbox)“ → **Bei Dropbox anmelden**, Zugriff erlauben, den Code
+   in die App einfügen → **Verbinden**. Einmal „Jetzt synchronisieren“ antippen.
+2. **Zweites Handy, ohne Passwort:** **Link an ein anderes Gerät schicken** antippen und den Link dorthin senden, wo das
+   Dropbox-Konto angemeldet ist. Dort öffnen, Zugriff erlauben, den Code zurückschicken und am zweiten Handy einfügen.
+   Der Link und der Code sind nur zusammen mit dem zweiten Handy brauchbar.
+
+Die Dateien liegen danach in der Dropbox unter `Apps/<Name der Dropbox-App>/Debug` bzw. `…/Release`.
+Dort nichts umbenennen, verschieben oder bearbeiten.
+
+## Von einer früheren Version umsteigen (bis 0.29.0)
+
+Die Einträge sind auf den Handys gespeichert und wandern beim ersten Synchronisieren von selbst mit.
+Nur Fotos und PDFs müssen einmal umziehen:
+
+1. Vor dem Update auf beiden Handys synchronisieren.
+2. Update installieren und beide Handys neu verbinden (Schritt 3).
+3. In der Dropbox die Ordner `Fotos`, `Dokumente` und `Vorschau` aus dem alten `Debug`-Ordner in den neuen kopieren.
+   Gibt es sie nicht, ist nichts zu tun.
+4. Wenn alles stimmt: die alten Dropbox-Apps auf der Entwicklerseite löschen. Damit ist auch der alte Zugang ungültig.
+
+## Handy verloren
+
+Auf <https://www.dropbox.com/account/connected_apps> Sprout trennen. Danach müssen sich beide Handys neu anmelden.
 
 ## Hinweise
 

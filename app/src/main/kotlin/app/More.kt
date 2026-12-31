@@ -48,7 +48,7 @@ fun Onboarding() {
         Text("Übernimmt alle Daten aus einem Sprout-Export, z. B. aus Sprout Debug.")
         if (ready) ImportSection(backupOnly = true) else Text("Bitte zuerst deinen Namen eingeben.")
         Header("Mit vorhandenen Daten verbinden")
-        Text("Für das zweite Handy: Geburtstermin und Einträge kommen aus dem gemeinsamen Dropbox-Ordner. Melde dich mit deinem eigenen Dropbox-Konto an.")
+        Text("Für das zweite Handy: Geburtstermin und Einträge kommen aus der gemeinsamen Dropbox.")
         if (ready) DropboxSection(joining = true) else Text("Bitte zuerst deinen Namen eingeben.")
     }
 }
@@ -345,6 +345,9 @@ fun ImportDialog(items: List<Import.Item>, close: () -> Unit, apply: (List<Impor
 /** Die zwei Schritte nach außen, im Test austauschbar. */
 object DropboxLogin {
     var openBrowser: (android.content.Context, String) -> Unit = { c, url -> c.tryStart(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    var share: (android.content.Context, String) -> Unit = { c, url ->
+        c.tryStart(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
+    }
     var exchange: (String, Pkce) -> String = { code, pkce -> DropboxClient.exchangeCode(BuildConfig.DROPBOX_APP_KEY, code, pkce) }
 }
 
@@ -358,12 +361,11 @@ private fun DropboxSection(joining: Boolean = false) {
     var code by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var folder by rememberSaveable { mutableStateOf(repo.prefs.folder) }
 
     fun sync() {
         repo.sync()
         if (joining && repo.store.value.records[SETTINGS_ID]?.get(K.EDD).isNullOrEmpty()) {
-            error("Verbunden, aber in diesem Ordner liegen noch keine Sprout-Daten. Bitte den Ordner prüfen und zuerst das andere Handy synchronisieren.")
+            error("Verbunden, aber in dieser Dropbox liegen noch keine Sprout-Daten. Bitte zuerst das andere Handy synchronisieren und prüfen, ob es dasselbe Dropbox-Konto ist.")
         }
     }
 
@@ -381,29 +383,28 @@ private fun DropboxSection(joining: Boolean = false) {
             Text("In dieser App-Version ist noch keine Dropbox-App hinterlegt.", Modifier.testTag("no-dropbox"))
             return@Column
         }
-        OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth().testTag("folder"), label = { Text("Ordner in der Dropbox") },
-            supportingText = { Text("So, wie er in deiner Dropbox heißt, z. B. Familie/Baby. Er muss schon existieren. Den Unterordner ${if (BuildConfig.DEBUG) "Debug" else "Release"} legt die App selbst an.") })
         if (connected) {
-            if (dropboxFolder(folder) != repo.prefs.folder) {
-                Button({ background("Ordner übernommen.") { repo.prefs.folder = folder; sync() } }, enabled = !busy) { Text("Ordner übernehmen") }
-            }
             Text(if (repo.prefs.lastSync == 0L) "Verbunden" else "Verbunden · zuletzt synchronisiert ${repo.prefs.lastSync.asLocal().let { "${it.toLocalDate().de()} %02d:%02d".format(it.hour, it.minute) }}")
             Button({ background("Synchronisiert.") { sync() } }, enabled = !busy) { Text("Jetzt synchronisieren") }
             TextButton({ background("Getrennt. Der Zugang dieses Handys gilt nicht mehr.") { repo.disconnect() } }, enabled = !busy) { Text("Auf diesem Handy trennen") }
         } else {
-            Button({
-                val pkce = Pkce()
-                verifier = pkce.verifier
-                DropboxLogin.openBrowser(context, pkce.authorizeUrl(BuildConfig.DROPBOX_APP_KEY))
-            }) { Text("1. Bei Dropbox anmelden") }
+            Text("Beide Handys melden sich mit demselben Dropbox-Konto an. Sprout erreicht dort nur seinen eigenen Ordner unter „Apps“, sonst nichts.")
+            // Beide Wege benutzen denselben Vorgang, der Code passt also immer.
+            fun url(): String {
+                if (verifier.isEmpty()) verifier = Pkce().verifier
+                return Pkce(verifier).authorizeUrl(BuildConfig.DROPBOX_APP_KEY)
+            }
+            Button({ DropboxLogin.openBrowser(context, url()) }, Modifier.testTag("login")) { Text("1. Bei Dropbox anmelden") }
+            Text("Gehört das Konto jemand anderem? Dann schick den Link dorthin. Dort wird der Zugriff erlaubt und du bekommst nur den Code zurück. Das Passwort ist auf diesem Handy nicht nötig.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ DropboxLogin.share(context, url()) }, Modifier.testTag("other-device")) { Text("Oder: Link an ein anderes Gerät schicken") }
             if (verifier.isNotEmpty()) {
                 OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth().testTag("code"), label = { Text("2. Code von Dropbox einfügen") }, singleLine = true)
                 Button({
                     // Jetzt festhalten: Der Hintergrundteil läuft erst später.
-                    val (enteredCode, enteredFolder, pkce) = Triple(code, folder, Pkce(verifier))
+                    val (enteredCode, pkce) = code to Pkce(verifier)
                     background("Verbunden.") {
                         val token = DropboxLogin.exchange(enteredCode, pkce)
-                        repo.prefs.folder = enteredFolder
                         repo.prefs.refreshToken = token
                         // Der Code gilt nur einmal.
                         code = ""; verifier = ""

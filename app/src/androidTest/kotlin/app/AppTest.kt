@@ -41,10 +41,10 @@ class UiTest {
     @Test fun vonDerEinrichtungBisZumPapierkorb() {
         // Einrichtung: vorausgewählt ist heute, also 40+0
         ui.onNodeWithTag("start").assertIsNotEnabled()
-        ui.onNodeWithTag("folder").assertDoesNotExist()
+        ui.onNodeWithTag("login").assertDoesNotExist()
         ui.onNodeWithTag("name").performTextInput("Test")
         // Zweites Handy: mit Key erscheint die Dropbox-Anmeldung, ohne Key ein Hinweis
-        ui.onNodeWithTag(if (BuildConfig.DROPBOX_APP_KEY.isEmpty()) "no-dropbox" else "folder").performScrollTo().assertExists()
+        ui.onNodeWithTag(if (BuildConfig.DROPBOX_APP_KEY.isEmpty()) "no-dropbox" else "login").performScrollTo().assertExists()
         ui.onNodeWithTag("edd").performScrollTo().performClick()
         ui.onNodeWithText("OK").performClick()
         ui.onNodeWithTag("start").performScrollTo().performClick()
@@ -441,12 +441,17 @@ class LoginTest {
         val (browser, exchange) = DropboxLogin.openBrowser to DropboxLogin.exchange
         var url = ""
         val sent = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+        val share = DropboxLogin.share
+        var shared = ""
         DropboxLogin.openBrowser = { _, u -> url = u }
+        DropboxLogin.share = { _, u -> shared = u }
         DropboxLogin.exchange = { code, pkce -> sent += code to pkce.authorizeUrl(BuildConfig.DROPBOX_APP_KEY); throw DropboxAuthException("Abgelehnt im Test") }
         try {
             ui.onNodeWithTag("name").performTextInput("Test")
-            ui.onNodeWithTag("folder").performScrollTo().performTextInput("Familie/Baby")
             ui.onNodeWithText("1. Bei Dropbox anmelden").performScrollTo().performClick()
+            // Der geteilte Link gehört zum selben Vorgang, sein Code passt also auch hier
+            ui.onNodeWithTag("other-device").performScrollTo().performClick()
+            assertEquals(url, shared)
             ui.onNodeWithTag("code").performScrollTo().performTextInput("abc123")
             ui.onNodeWithText("Verbinden").performScrollTo().performClick()
             ui.waitUntil(10_000) { ui.onAllNodes(hasText("Abgelehnt im Test")).fetchSemanticsNodes().isNotEmpty() }
@@ -456,6 +461,7 @@ class LoginTest {
             assertNull(context.repo.prefs.refreshToken)
         } finally {
             DropboxLogin.openBrowser = browser
+            DropboxLogin.share = share
             DropboxLogin.exchange = exchange
         }
     }
@@ -602,6 +608,18 @@ class DeviceTest {
         Thread.sleep(1000)
         assertTrue(active().isEmpty())
         before?.let { context.repo.edit(SETTINGS_ID, Types.SETTINGS, mapOf(K.EDD to it[K.EDD], K.BIRTH to it[K.BIRTH])) }
+    }
+
+    @Test fun zugangGiltNurFuerDieEigeneDropboxApp() {
+        val prefs = Prefs(context)
+        val raw = context.getSharedPreferences("sprout", 0)
+        prefs.refreshToken = "zugang"
+        assertEquals("zugang", prefs.refreshToken); assertFalse(prefs.loginOutdated)
+        // Zugang aus einer Version mit anderem Key
+        raw.edit().putString("tokenKey", "andere-app").commit()
+        assertNull(prefs.refreshToken); assertTrue(prefs.loginOutdated)
+        prefs.refreshToken = null
+        assertFalse(prefs.loginOutdated); assertFalse(raw.contains("token"))
     }
 
     @Test fun aenderungenKommenAufDiePlatte() {
