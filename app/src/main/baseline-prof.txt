@@ -1,0 +1,4 @@
+HSPLat/sprout/app/**->**(**)**
+HSPLat/sprout/core/**->**(**)**
+Lat/sprout/app/**;
+Lat/sprout/core/**;

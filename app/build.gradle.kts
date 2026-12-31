@@ -45,7 +45,10 @@ android {
             buildConfigField("String", "DROPBOX_APP_KEY", "\"${env("DROPBOX_APP_KEY_DEBUG")}\"")
         }
         release {
-            isMinifyEnabled = false
+            // Entfernt ungenutzten Code und optimiert den Rest: kleinere APK, schnellerer Start.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Ohne Schlüssel bleibt die APK unsigniert, statt still mit dem Debug-Schlüssel signiert zu werden.
             signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
             buildConfigField("String", "DROPBOX_APP_KEY", "\"${env("DROPBOX_APP_KEY_RELEASE")}\"")
@@ -76,6 +79,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
+    // Übergibt baseline-prof.txt an Android, auch wenn die App nicht aus dem Play Store kommt.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     androidTestImplementation(bom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

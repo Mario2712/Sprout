@@ -39,6 +39,19 @@ jobs:
         run: |
           VERSION_CODE=1 VERSION_NAME=0.0.1 ./gradlew --console=plain :app:assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk out/old.apk
+      - name: Verkleinerte Release-App für den Probelauf
+        env:
+          DROPBOX_APP_KEY_RELEASE: ${{ vars.DROPBOX_APP_KEY_RELEASE }}
+        run: |
+          # Mit dem Debug-Schlüssel signiert und nur für den Emulator: kann die echte App nie ersetzen.
+          ./gradlew --console=plain :app:assembleRelease
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks signing/debug.p12 --ks-pass pass:android --ks-key-alias debug --out out/release-probe.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          rm -f out/*.idsig
+          "$BT/aapt2" dump badging out/release-probe.apk | head -1
+          unzip -l out/release-probe.apk | grep -E 'assets/dexopt/baseline.prof$' || { echo "::error::Startprofil fehlt"; exit 1; }
+          for f in out/*.apk; do echo "::notice::$(basename "$f") $(($(stat -c %s "$f") / 1024)) KB"; done
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: out, retention-days: 7 }
       - uses: actions/upload-artifact@v4
@@ -60,7 +73,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Tests im Emulator
-        run: scripts/emulator-test.sh "system-images;android-36;google_apis;x86_64" out/old.apk out/sprout-debug-*.apk out/tests.apk "$VERSION_CODE"
+        run: scripts/emulator-test.sh "system-images;android-36;google_apis;x86_64" out/old.apk out/sprout-debug-*.apk out/tests.apk "$VERSION_CODE" out/release-probe.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: emulator, path: emulator-out, retention-days: 7 }

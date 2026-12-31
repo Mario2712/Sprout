@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Startet einen Emulator und testet die Debug-App samt Update über eine alte Version.
-# Aufruf: emulator-test.sh <Systemabbild> <alte.apk> <neue.apk> <test.apk> <neuer versionCode>
+# Aufruf: emulator-test.sh <Systemabbild> <alte.apk> <neue.apk> <test.apk> <neuer versionCode> [verkleinerte Release-APK]
 set -euo pipefail
-IMAGE=$1 OLD=$2 NEW=$3 TESTS=$4 CODE=$5
+IMAGE=$1 OLD=$2 NEW=$3 TESTS=$4 CODE=$5 RELEASE=${6:-}
 APP=at.sprout.app.debug
 OUT=${OUT:-emulator-out}; mkdir -p "$OUT"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -49,3 +49,5 @@ for _ in 1 2 3; do
   adb install -r "$NEW"
   run AfterUpdate -e versionCode "$CODE"
 done
+
+[ -z "$RELEASE" ] || python3 scripts/release-probe.py "$RELEASE" "$APP" "$OUT"

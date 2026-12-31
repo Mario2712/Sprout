@@ -120,7 +120,9 @@ private val lightColors = lightColorScheme(
 )
 
 /** Was gerade bearbeitet wird. */
-data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap(), /** Wird beim Speichern durch diesen Eintrag ersetzt */ val replaces: String = "") : java.io.Serializable
+data class Editing(val id: String, val type: String, val preset: Map<String, String> = emptyMap(), /** Wird beim Speichern durch diesen Eintrag ersetzt */ val replaces: String = "") : java.io.Serializable {
+    private companion object { const val serialVersionUID = 1L }
+}
 
 /** Alles, darüber kurz die Meldung mit „Rückgängig“. */
 @Composable
