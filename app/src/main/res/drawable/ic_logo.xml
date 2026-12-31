@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zusammengerolltes Baby in einer Höhle, aus der ein Keimling wächst. Frei gezeichnet. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="@color/icon_leaf" android:strokeWidth="3.6" android:strokeLineCap="round" android:pathData="M54,42 V32" />
+    <group android:translateX="54" android:translateY="35" android:rotation="-56" android:scaleX="0.55" android:scaleY="0.55">
+        <path android:fillColor="@color/icon_leaf" android:pathData="M0,0 C-9,-5 -10,-17 0,-26 C10,-17 9,-5 0,0 Z" />
+    </group>
+    <group android:translateX="54" android:translateY="35" android:rotation="56" android:scaleX="0.55" android:scaleY="0.55">
+        <path android:fillColor="@color/icon_leaf" android:pathData="M0,0 C-9,-5 -10,-17 0,-26 C10,-17 9,-5 0,0 Z" />
+    </group>
+    <path android:fillColor="@color/icon_hollow" android:pathData="M28,62 a26,22 0,1 1,52 0 a26,22 0,1 1,-52 0 Z" />
+    <group android:translateX="13.62" android:translateY="20.62" android:scaleX="0.72" android:scaleY="0.72">
+        <path android:fillColor="#F4F1E6" android:pathData="M50,38 C66,34 80,46 79,60 C78,73 66,80 53,77 C45,75 42,70 45,66.5 C47,64 51,64 54,65 Z M28.5,49 a15.5,15.5 0,1 1,31 0 a15.5,15.5 0,1 1,-31 0 Z" />
+        <path android:strokeColor="@color/icon_hollow" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M63,58 C61,65 55,67 50,64.5" />
+        <path android:strokeColor="@color/icon_hollow" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M35.5,51.5 q3,2.6 6,0" />
+    </group>
+</vector>
