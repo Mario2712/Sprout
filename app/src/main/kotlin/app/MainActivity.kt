@@ -229,7 +229,7 @@ private fun AppContent(requested: MutableState<String?>, light: Boolean, setLigh
                     }
                 },
                 actions = {
-                    IconButton({ screen = Screen.SEARCH }, Modifier.testTag("search")) { Icon(Icons.Default.Search, "Suchen") }
+                    IconButton({ views.removeState("screen-SEARCH"); screen = Screen.SEARCH }, Modifier.testTag("search")) { Icon(Icons.Default.Search, "Suchen") }
                     if (tab == Tab.HOME) IconButton({ screen = Screen.EMERGENCY }, Modifier.testTag("emergency")) { Icon(Icons.Default.Call, "Notfallnummern") }
                     if (tab == Tab.HOME || tab == Tab.FILE) IconButton({ screen = Screen.SETTINGS }, Modifier.testTag("settings")) { Icon(Icons.Default.Settings, "Einstellungen") }
                 },
