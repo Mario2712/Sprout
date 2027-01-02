@@ -197,7 +197,8 @@ fun Attachments(parent: String, title: String) {
     var choosing by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<String?>(null) }
     val items = remember(store) { Catalog.effective(store) }
-    val others = remember(items, parent) { Files.all(items).filter { parent !in Files.parents(it) } }
+    val all = remember(items) { Files.all(items) }
+    val others = remember(all, parent) { all.filter { parent !in Files.parents(it) } }
 
     fun addAll(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -227,7 +228,8 @@ fun Attachments(parent: String, title: String) {
             OutlinedButton({ start { camera.launch(shared(context, cameraFile(context).apply { parentFile!!.mkdirs(); delete() })) } }, enabled = free) { Text("Kamera") }
             OutlinedButton({ start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }, enabled = free) { Text("Fotos") }
             OutlinedButton({ start { documents.launch(arrayOf("application/pdf")) } }, enabled = free) { Text("PDF") }
-            if (others.isNotEmpty()) OutlinedButton({ choosing = true }, Modifier.testTag("existing"), enabled = free) { Text("Schon hochgeladen") }
+            // Immer an derselben Stelle, sobald es überhaupt Dateien gibt; sonst wirkt der Knopf wie verschwunden.
+            if (all.isNotEmpty()) OutlinedButton({ choosing = true }, Modifier.testTag("existing"), enabled = free) { Text("Schon hochgeladen") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -236,9 +238,10 @@ fun Attachments(parent: String, title: String) {
     shown?.let { id -> store.records[id]?.takeIf { !it.deleted }?.let { FileViewer(it, items, parent) { shown = null } } }
     if (choosing) AlertDialog(
         { choosing = false }, confirmButton = { TextButton({ choosing = false }) { Text("Schließen") } },
-        title = { Text("Welche Datei gehört auch hierher?") },
+        title = { Text(if (others.isEmpty()) "Keine weitere Datei" else "Welche Datei gehört auch hierher?") },
         text = {
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.testTag("choose-file")) {
+            if (others.isEmpty()) Text("Alle Dateien, die ihr schon hochgeladen habt, hängen bereits bei diesem Eintrag.")
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.testTag("choose-file")) {
                 items(others.size, { others[it].id }) { i ->
                     val r = others[i]
                     Row(Modifier.fillMaxWidth().clickable {

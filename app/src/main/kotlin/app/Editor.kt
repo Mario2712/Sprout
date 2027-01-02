@@ -378,7 +378,7 @@ private fun FieldInput(s: Spec, value: String, groups: List<String>, items: Map<
 fun PickerField(label: String, shown: String, clear: () -> Unit, modifier: Modifier = Modifier, dialog: @Composable (() -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton({ open = true }, modifier.weight(1f)) { Text(if (shown.isEmpty()) "$label wählen" else "$label: $shown") }
+        OutlinedButton({ open = true }, modifier.weight(1f)) { Text(if (shown.isEmpty()) (if (label.endsWith("?")) "$label Datum wählen" else "$label wählen") else if (label.endsWith("?")) "$label $shown" else "$label: $shown") }
         if (shown.isNotEmpty()) IconButton(clear) { Icon(Icons.Default.Clear, "$label löschen") }
     }
     if (open) dialog { open = false }
