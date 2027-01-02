@@ -76,3 +76,10 @@ Am Smartphone im Browser, nicht in der GitHub-App; bei Bedarf „Desktopwebsite�
    Eintrag `sprout` zeigen.
 3. Erst dann die Datei aus Arbeitsordner, Downloads und Papierkorb löschen und die Zwischenablage
    leeren.
+
+## 5. Neue Version veröffentlichen
+
+1. **Releases** → **Draft a new release**, neuen Tag wie `v1.2.0` eintragen, als Target den getesteten Branch wählen
+   → **Publish release**. Der letzte Commit darf kein `[skip ci]` im Text haben, sonst startet nichts.
+2. **Actions** → **Release** → **Review deployments** → freigeben.
+3. Nach einigen Minuten hängt die signierte APK am Release, und die App meldet das Update.
