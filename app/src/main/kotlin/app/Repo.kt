@@ -123,12 +123,50 @@ class Repo(private val context: Context) {
         if (prefs.refreshToken != null) Work.syncSoon(context)
     }
 
+    private fun items() = Catalog.effective(store.value)
+
+    /** Die Datei nur von diesem Eintrag lösen. false = kein anderer verwendet sie, es hat sich nichts geändert. */
+    fun detach(r: Record, parent: String): Boolean {
+        val others = Files.usedBy(items(), r).map { it.id }.filter { it != parent }
+        if (others.isEmpty()) return false
+        edit(r.id, Types.FILE, Files.unlink(r, parent, others))
+        return true
+    }
+
+    /** Bereits vorhandene Datei mit demselben Inhalt, soweit das ohne Netz feststellbar ist. */
+    fun sameFile(hash: String, size: Long, kind: FileKind): Record? = Files.all(items()).firstOrNull { r ->
+        Files.size(r) == size && FileKind.ofPath(r[K.PATH]) == kind &&
+            (r[K.HASH].ifEmpty { listOf(box.original(r), box.outbox(r.id)).firstOrNull { it.exists() }?.let(Files::hash).orEmpty() }) == hash
+    }
+
+    /** Netzwerk! Vergleicht gleich große Dateien am Inhalt und führt echte Doppelte zusammen. Liefert, wie viele wegfielen. */
+    fun mergeDuplicates(): Int {
+        var removed = 0
+        for (group in Files.lookAlikes(items())) {
+            val hashes = group.mapNotNull { r -> (r[K.HASH].ifEmpty { original(r)?.let(Files::hash).orEmpty() }).takeIf { it.isNotEmpty() }?.let { r to it } }
+            for ((hash, same) in hashes.groupBy({ it.second }, { it.first })) {
+                if (same.size < 2) continue
+                val (keep, links, rest) = Files.merge(same)
+                // Erst verknüpfen, dann löschen: So ist die Datei nie ohne Eintrag.
+                edit(keep.id, Types.FILE, links + (K.HASH to hash))
+                purge(rest)
+                removed += rest.size
+            }
+        }
+        return removed
+    }
+
     /** Endgültig löschen, ohne die 30 Tage abzuwarten. Dateien verschwinden beim nächsten Abgleich auch aus der Dropbox. */
     fun purge(chosen: List<Record>) {
         if (chosen.isEmpty()) return
-        // Die Dateien eines Eintrags gehen mit.
+        // Die Dateien eines Eintrags gehen mit, außer ein anderer Eintrag verwendet sie noch.
         val ids = chosen.map { it.id }.toSet()
-        val records = chosen + store.value.records.values.filter { it.type == Types.FILE && it[K.PARENT] in ids && it.id !in ids }
+        val records = chosen + items().let { items ->
+            val now = System.currentTimeMillis()
+            items.values.filter { f ->
+                f.type == Types.FILE && f.id !in ids && Files.parents(f).let { p -> p.any { it in ids } && p.none { it !in ids && items[it]?.let { e -> !Merge.isPurged(e, now) } == true } }
+            }
+        }
         val connected = prefs.refreshToken != null
         change { store ->
             val now = maxOf(System.currentTimeMillis(), records.maxOf { it.fields[K.DELETED]?.t ?: 0 })
@@ -150,7 +188,7 @@ class Repo(private val context: Context) {
     /** Der neue Eintrag übernimmt die Dateien, der alte kommt in den Papierkorb. */
     fun replace(old: String, new: String) {
         val r = store.value.records[old]?.takeIf { !it.deleted } ?: return
-        Files.of(store.value.records, old).forEach { edit(it.id, Types.FILE, mapOf(K.PARENT to new)) }
+        Files.of(store.value.records, old).forEach { f -> edit(f.id, Types.FILE, Files.link(new)); edit(f.id, Types.FILE, Files.unlink(f, old, listOf(new) + Files.parents(f).filter { it != old })) }
         edit(old, r.type, mapOf(K.DELETED to "1"))
     }
 

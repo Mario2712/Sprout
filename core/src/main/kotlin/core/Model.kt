@@ -63,6 +63,8 @@ object K {
     const val PHASE = "phase"
     const val VACCINE = "vaccine"
     const val PARENT = "parent"
+    /** Fingerabdruck des Inhalts, damit dieselbe Datei nicht mehrmals hochgeladen wird */
+    const val HASH = "hash"
     const val PATH = "path"
     const val SIZE = "size"
     const val UPLOADED = "uploaded"

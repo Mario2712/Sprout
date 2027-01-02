@@ -294,12 +294,40 @@ class UiTest {
         // Verwerfen lässt keine Datei liegen
         ui.onNodeWithTag("new").performClick()
         ui.onNodeWithTag("new-note").performClick()
-        val dropped = FileImport.add(context, openId(), "", android.net.Uri.fromFile(png))
+        val other = java.io.File(context.cacheDir, "anders.png").apply { writeBytes(png.readBytes() + 1) }
+        val dropped = FileImport.add(context, openId(), "", android.net.Uri.fromFile(other))
         waitFor(hasText("Fotos und PDFs (1 von 10)"))
         ui.onNodeWithContentDescription("Zurück").performClick()
         ui.onNodeWithText("Verwerfen").performClick()
         assertTrue(context.repo.store.value.records[dropped]!!.deleted)
         assertFalse(context.repo.box.outbox(dropped).exists())
+
+        // Dieselbe Datei an einer zweiten Notiz: auswählen statt hochladen, entfernen nur dort
+        val first = Files.of(context.repo.store.value.records, note).single().id
+        ui.onNodeWithTag("new").performClick()
+        ui.onNodeWithTag("new-note").performClick()
+        ui.onNodeWithTag("field-title").performTextInput("CCD Notiz")
+        val second = openId()
+        ui.onNodeWithTag("existing").performScrollTo().performClick()
+        ui.onNodeWithTag("use-$first").performClick()
+        waitFor(hasText("Fotos und PDFs (1 von 10)"))
+        ui.onNodeWithTag("save").performClick()
+        assertEquals(listOf(note, second), Files.parents(context.repo.store.value.records[first]!!))
+        // Nochmals hochladen verknüpft ebenfalls nur
+        context.repo.edit("dritte", Types.NOTE, mapOf(K.TITLE to "CCE Notiz"))
+        assertEquals(first, FileImport.add(context, "dritte", "", android.net.Uri.fromFile(png)))
+        assertThrows(java.io.IOException::class.java) { FileImport.add(context, "dritte", "", android.net.Uri.fromFile(png)) }
+        ui.onNodeWithTag("search").performClick()
+        ui.onNodeWithTag("query").performTextInput("ccd")
+        scrollTo(hasText("CCD Notiz")).performClick()
+        ui.onNodeWithTag("file").performScrollTo().performClick()
+        ui.onNodeWithTag("uses").assertTextContains("CCC Notiz, CCD Notiz, CCE Notiz", substring = true)
+        ui.onNodeWithContentDescription("Datei löschen").performClick()
+        ui.onNodeWithTag("detach").performClick()
+        assertEquals(listOf(note, "dritte"), Files.parents(context.repo.store.value.records[first]!!))
+        assertFalse(context.repo.store.value.records[first]!!.deleted)
+        ui.onNodeWithContentDescription("Zurück").performClick()
+        ui.onNodeWithContentDescription("Zurück").performClick()
 
         // Fragen erscheinen beim Termin, Zeiträume brauchen Beginn und Ende
         ui.onNodeWithTag("new").performClick()
@@ -507,7 +535,8 @@ class ScreenshotTest {
             drawCircle(420f, 450f, 220f, paint); drawText("TESTBILD", 560f, 800f, paint)
         }
         val source = java.io.File(context.cacheDir, "test.jpg").apply { outputStream().use { picture.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
-        repeat(2) { FileImport.add(context, "exam:su3", "Test", android.net.Uri.fromFile(source)) }
+        val source2 = java.io.File(context.cacheDir, "test2.jpg").apply { writeBytes(source.readBytes() + 0) }
+        for (f in listOf(source, source2)) FileImport.add(context, "exam:su3", "Test", android.net.Uri.fromFile(f))
         ui.onNodeWithTag("tab-PLAN").performClick(); ui.onNodeWithTag("plan-CARE").performClick(); shot("vorsorge")
         ui.onNodeWithTag("list").performScrollToNode(hasText("Schwangerenuntersuchung 3", substring = true))
         ui.onNode(hasText("Schwangerenuntersuchung 3", substring = true)).performClick()
@@ -686,7 +715,7 @@ class DeviceTest {
         rejects("Nur Fotos und PDFs", "video.jpg", "0000ftypmp42 kein Bild".toByteArray())
         rejects("beschädigt", "kaputt.pdf", "%PDF-1.7 kaputt".toByteArray())
         rejects("20 MB", "gross.jpg", photo.readBytes() + ByteArray(Files.MAX_SIZE.toInt()))
-        repeat(Files.MAX_PER_ENTRY - 2) { FileImport.add(context, "p", "x", source("a.pdf", pdf)) }
+        repeat(Files.MAX_PER_ENTRY - 2) { FileImport.add(context, "p", "x", source("a.pdf", pdf + it.toByte())) }
         rejects("Mehr als 10", "a.pdf", pdf)
         assertEquals(10, Files.of(context.repo.store.value.records, "p").size)
         assertEquals(0, java.io.File(context.cacheDir, "import").list()!!.size)

@@ -122,7 +122,7 @@ private fun QuietTime(label: String, key: String, default: String) {
 /** Was sich noch zurückholen lässt, zuletzt Gelöschtes zuerst. */
 fun trash(items: Map<String, Record>): List<Record> {
     val now = System.currentTimeMillis()
-    return items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && !Merge.isPurged(it, now) && (it.type != Types.FILE || it[K.PARENT] in items && it[K.REMOVED] != "1") }
+    return items.values.filter { it.deleted && it[K.TITLE].isNotBlank() && !Merge.isPurged(it, now) && (it.type != Types.FILE || Files.parents(it).any { p -> p in items } && it[K.REMOVED] != "1") }
         .sortedByDescending { it.fields[K.DELETED]?.t }
 }
 
@@ -140,7 +140,7 @@ fun TrashScreen(items: Map<String, Record>) {
             }
         }
         items(rows, { it.id }) { r ->
-            val parent = if (r.type == Types.FILE) items[r[K.PARENT]]?.get(K.TITLE).orEmpty() else ""
+            val parent = if (r.type == Types.FILE) Files.parents(r).mapNotNull { items[it]?.get(K.TITLE) }.joinToString() else ""
             val sub = listOf(
                 if (parent.isEmpty()) typeLabel(r) else "Datei bei: $parent",
                 if (r.type == Types.FILE) megabytes(Files.size(r)) else "",

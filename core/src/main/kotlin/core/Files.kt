@@ -48,11 +48,55 @@ object Files {
     fun size(r: Record): Long = r[K.SIZE].toLongOrNull()?.coerceAtLeast(0) ?: 0
 
     fun of(records: Map<String, Record>, parent: String): List<Record> = records.values
-        .filter { !it.deleted && it[K.PARENT] == parent && isValid(it) }.sortedBy { it.fields[K.PATH]?.t }
+        .filter { !it.deleted && isValid(it) && parent in parents(it) }.sortedBy { it.fields[K.PATH]?.t }
 
     /** Alle sichtbaren Dateien, neueste zuerst. */
     fun all(records: Map<String, Record>): List<Record> = records.values
-        .filter { !it.deleted && isValid(it) && records[it[K.PARENT]]?.deleted == false }.sortedByDescending { it.fields[K.PATH]?.t }
+        .filter { !it.deleted && isValid(it) && usedBy(records, it).isNotEmpty() }.sortedByDescending { it.fields[K.PATH]?.t }
+
+    private const val LINK = "link:"
+    fun isLink(key: String) = key.startsWith(LINK)
+
+    /** Alle Einträge, bei denen die Datei hängt: zuerst der, bei dem sie hochgeladen wurde. Je Verknüpfung ein Feld, damit beide Handys gleichzeitig verknüpfen können. */
+    fun parents(r: Record): List<String> =
+        (listOf(r[K.PARENT]) + r.fields.filter { (k, f) -> isLink(k) && f.v == "1" }.keys.map { it.removePrefix(LINK) }).filter { it.isNotEmpty() }.distinct()
+
+    fun usedBy(items: Map<String, Record>, r: Record): List<Record> = parents(r).mapNotNull { items[it] }.filter { !it.deleted }
+
+    fun link(parent: String) = mapOf(LINK + parent to "1")
+
+    /** Von einem Eintrag lösen. Die Datei selbst bleibt, [others] sind die übrigen Einträge. */
+    fun unlink(r: Record, parent: String, others: List<String>): Map<String, String> = when {
+        r[K.PARENT] != parent -> mapOf(LINK + parent to "")
+        else -> mapOf(K.PARENT to others.first(), LINK + others.first() to "", LINK + parent to "")
+    }
+
+    /** Endgültig gelöscht ist mindestens ein Eintrag, und kein anderer braucht die Datei noch. */
+    private fun abandoned(r: Record, records: Map<String, Record>, now: Long): Boolean {
+        val all = parents(r)
+        fun gone(id: String) = records[id]?.let { Merge.isPurged(it, now) } == true
+        return all.any(::gone) && all.none { !gone(it) && (it in records || it in Catalog.base) }
+    }
+
+    /** Dateien, die gleich groß und vom gleichen Typ sind. Ob sie wirklich gleich sind, zeigt erst der Inhalt. */
+    fun lookAlikes(records: Map<String, Record>): List<List<Record>> =
+        all(records).filter { size(it) > 0 }.groupBy { size(it) to FileKind.ofPath(it[K.PATH]) }.values.filter { it.size > 1 }
+
+    /** Aus gleichen Dateien wird eine: Die älteste bleibt und hängt danach bei allen Einträgen. */
+    fun merge(same: List<Record>): Triple<Record, Map<String, String>, List<Record>> {
+        val sorted = same.sortedWith(compareBy({ it.fields[K.PATH]?.t ?: 0 }, { it.id }))
+        val keep = sorted.first()
+        val rest = sorted.drop(1)
+        val links = rest.flatMap(::parents).distinct().filter { it !in parents(keep) }.fold(emptyMap<String, String>()) { m, p -> m + link(p) }
+        return Triple(keep, links, rest)
+    }
+
+    fun hash(f: File): String = f.inputStream().use { i ->
+        val d = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) { val n = i.read(buffer); if (n < 0) break; d.update(buffer, 0, n) }
+        d.digest().joinToString("") { "%02x".format(it) }
+    }
 
     /** Belegter Platz, auch durch den Papierkorb. */
     fun used(records: Map<String, Record>): Long =
@@ -79,7 +123,7 @@ object Files {
 
     /** Dateien zu einem Eintrag, der nach einem Tag noch immer nicht gespeichert wurde, etwa weil die App beendet wurde. */
     fun orphans(items: Map<String, Record>, now: Long): List<Record> = items.values.filter { r ->
-        !r.deleted && isValid(r) && r[K.PARENT] !in items && now - (r.fields[K.PATH]?.t ?: now) > 24L * 60 * 60 * 1000
+        !r.deleted && isValid(r) && parents(r).none { it in items } && now - (r.fields[K.PATH]?.t ?: now) > 24L * 60 * 60 * 1000
     }
 
     /** Platz, den Dateien im Papierkorb noch belegen, auch die gelöschter Einträge */
@@ -88,7 +132,7 @@ object Files {
     /** Dateien, die selbst oder deren Eintrag endgültig gelöscht sind. */
     fun expired(records: Map<String, Record>, now: Long): List<Record> {
         fun gone(r: Record?) = r != null && Merge.isPurged(r, now)
-        return records.values.filter { isValid(it) && it[K.REMOVED] != "1" && (gone(it) || gone(records[it[K.PARENT]])) }
+        return records.values.filter { isValid(it) && it[K.REMOVED] != "1" && (gone(it) || abandoned(it, records, now)) }
     }
 }
 

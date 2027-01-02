@@ -162,6 +162,43 @@ class FilesTest {
         assertFalse(a.sync.pending())
     }
 
+    @Test fun `eine Datei bei mehreren Eintraegen`() {
+        for (id in listOf("p", "q")) a.edit(id, Types.NOTE, mapOf(K.TITLE to id)); a.add("f1")
+        // Beide Handys verknüpfen gleichzeitig: nichts geht verloren
+        a.sync.run(blobs); a.meet(b)
+        a.edit("f1", Types.FILE, Files.link("q")); b.edit("f1", Types.FILE, Files.link("shop:4-0")); a.meet(b)
+        fun file() = a.store.records["f1"]!!
+        assertEquals(listOf("p", "q", "shop:4-0"), Files.parents(file()).sorted())
+        for (id in listOf("p", "q", "shop:4-0")) assertEquals(listOf("f1"), Files.of(a.store.records, id).map { it.id })
+        val items = Catalog.effective(a.store)
+        assertEquals(1, Files.all(items).size); assertEquals(Files.size(file()), Files.used(a.store.records))
+        assertEquals(listOf("f1"), Search.find(items, "Bild").map { it.id }); assertTrue(Search.find(items, "1").none { it.id == "f1" })
+        // Beim ersten Eintrag entfernen: Ein anderer übernimmt
+        a.edit("f1", Types.FILE, Files.unlink(file(), "p", listOf("q", "shop:4-0")))
+        assertEquals(listOf("q", "shop:4-0"), Files.parents(file()))
+        a.edit("f1", Types.FILE, Files.unlink(file(), "shop:4-0", listOf("q"))); assertEquals(listOf("q"), Files.parents(file()))
+        a.edit("f1", Types.FILE, Files.link("shop:4-0"))
+        // Ein Eintrag endgültig weg: Die Datei bleibt, solange ein anderer sie braucht
+        a.edit("q", Types.NOTE, mapOf(K.DELETED to "1")); a.edit("q", Types.NOTE, mapOf(K.PURGED to "1")); a.sync.run(blobs)
+        assertEquals(2, blobs.files.size); assertEquals(1, Files.all(Catalog.effective(a.store)).size)
+        a.edit("shop:4-0", Types.SHOPPING, mapOf(K.DELETED to "1")); a.edit("shop:4-0", Types.SHOPPING, mapOf(K.PURGED to "1")); a.sync.run(blobs)
+        assertTrue(blobs.files.isEmpty())
+        // Entwurf ohne gespeicherten Eintrag wird beim Abgleich nicht gelöscht
+        a.add("f2", "entwurf"); a.sync.run(blobs); a.sync.run(blobs); assertEquals(2, blobs.files.size)
+    }
+
+    @Test fun `gleiche Dateien zusammenfuehren`() {
+        for (id in listOf("p", "q", "r")) a.edit(id, Types.NOTE, mapOf(K.TITLE to id))
+        a.add("f1", "p", "gleich"); a.add("f2", "q", "gleich"); a.add("f3", "r", "gleich"); a.add("f4", "r", "anders-lang")
+        val alike = Files.lookAlikes(a.store.records)
+        assertEquals(listOf(setOf("f1", "f2", "f3")), alike.map { g -> g.map { it.id }.toSet() })
+        val (keep, links, rest) = Files.merge(alike.single().shuffled())
+        assertEquals("f1", keep.id); assertEquals(setOf("f2", "f3"), rest.map { it.id }.toSet())
+        a.edit("f1", Types.FILE, links)
+        assertEquals(listOf("p", "q", "r"), Files.parents(a.store.records["f1"]!!).sorted())
+        assertEquals(Files.hash(a.box.outbox("f1")), Files.hash(a.box.outbox("f2"))); assertNotEquals(Files.hash(a.box.outbox("f1")), Files.hash(a.box.outbox("f4")))
+    }
+
     @Test fun `Papierkorb leeren gibt den Platz sofort frei`() {
         a.edit("p", Types.NOTE, mapOf(K.TITLE to "Notiz")); a.add("f1"); a.add("f2"); a.sync.run(blobs); a.meet(b); b.sync.run(blobs)
         assertEquals(0, Files.inTrash(a.store.records))

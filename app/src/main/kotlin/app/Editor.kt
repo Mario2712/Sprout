@@ -130,7 +130,7 @@ fun RecordEditor(e: Editing, items: Map<String, Record>, t: Timeline, switch: (E
     BackHandler { back() }
 
     fun discard() {
-        context.repo.purge(newFiles)
+        context.repo.purge(newFiles.filterNot { context.repo.detach(it, e.id) })
         close()
     }
 

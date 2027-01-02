@@ -81,6 +81,12 @@ object FileImport {
             val kind = FileKind.sniff(tmp.inputStream().use { i -> ByteArray(16).let { it.copyOf(i.read(it).coerceAtLeast(0)) } })
             Files.refuse(repo.store.value.records, parent, kind, tmp.length())?.let { throw IOException(it) }
             kind!!
+            val hash = Files.hash(tmp)
+            repo.sameFile(hash, tmp.length(), kind)?.let { same ->
+                if (parent in Files.parents(same)) throw IOException("Diese Datei hängt hier schon.")
+                repo.edit(same.id, Types.FILE, Files.link(parent) + (K.HASH to hash))
+                return same.id
+            }
             val id = newId()
             val preview = runCatching { if (kind == FileKind.PDF) pdf(tmp) else photo(tmp) }
                 .getOrElse { throw IOException("Die Datei ist beschädigt oder geschützt.", it) }
@@ -90,7 +96,7 @@ object FileImport {
             val today = LocalDate.now()
             val name = if (kind == FileKind.PDF) displayName(context, uri) ?: "PDF ${today.de()}" else "Foto ${today.de()}"
             repo.edit(id, Types.FILE, mapOf(
-                K.PARENT to parent, K.TITLE to name, K.SIZE to "${tmp.length()}",
+                K.PARENT to parent, K.TITLE to name, K.SIZE to "${tmp.length()}", K.HASH to hash,
                 K.PATH to Files.path(id, title.ifBlank { name }, kind, today),
             ))
             return id
@@ -155,11 +161,11 @@ private fun rememberPreview(id: String, maxPixels: Int): ImageBitmap? {
 }
 
 @Composable
-fun Thumb(r: Record, modifier: Modifier, onClick: () -> Unit) {
+fun Thumb(r: Record, modifier: Modifier, onClick: (() -> Unit)?) {
     val image = rememberPreview(r.id, 300)
     Box(
         modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClickLabel = "Anzeigen", onClick = onClick).testTag("file"),
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Anzeigen", onClick = onClick).testTag("file") else Modifier),
         Alignment.Center,
     ) {
         if (image != null) Image(image, r[K.TITLE], Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -187,17 +193,21 @@ fun Attachments(parent: String, title: String) {
     val files = remember(store, parent) { Files.of(store.records, parent) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var choosing by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<String?>(null) }
+    val items = remember(store) { Catalog.effective(store) }
+    val others = remember(items, parent) { Files.all(items).filter { parent !in Files.parents(it) } }
 
     fun addAll(uris: List<Uri>) {
         if (uris.isEmpty()) return
         busy = true
         message = ""
         scope.launch {
-            val errors = withContext(Dispatchers.IO) {
-                uris.mapNotNull { uri -> runCatching { FileImport.add(context, parent, title, uri) }.exceptionOrNull() }
-            }
-            message = errors.map { if (it is IOException) it.message.orEmpty() else "Das hat nicht geklappt." }.distinct().joinToString("\n")
+            val before = repo.store.value.records.keys
+            val results = withContext(Dispatchers.IO) { uris.map { uri -> runCatching { FileImport.add(context, parent, title, uri) } } }
+            note = if (results.any { it.getOrNull() in before }) "Schon vorhanden: verknüpft statt noch einmal hochgeladen." else ""
+            message = results.mapNotNull { it.exceptionOrNull() }.map { if (it is IOException) it.message.orEmpty() else "Das hat nicht geklappt." }.distinct().joinToString("\n")
             busy = false
         }
     }
@@ -217,22 +227,45 @@ fun Attachments(parent: String, title: String) {
             OutlinedButton({ start { camera.launch(shared(context, cameraFile(context).apply { parentFile!!.mkdirs(); delete() })) } }, enabled = free) { Text("Kamera") }
             OutlinedButton({ start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }, enabled = free) { Text("Fotos") }
             OutlinedButton({ start { documents.launch(arrayOf("application/pdf")) } }, enabled = free) { Text("PDF") }
+            if (others.isNotEmpty()) OutlinedButton({ choosing = true }, Modifier.testTag("existing"), enabled = free) { Text("Schon hochgeladen") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (message.isNotEmpty()) Text(message, Modifier.testTag("file-message"), color = MaterialTheme.colorScheme.error)
     }
-    shown?.let { id -> store.records[id]?.takeIf { !it.deleted }?.let { FileViewer(it) { shown = null } } }
+    shown?.let { id -> store.records[id]?.takeIf { !it.deleted }?.let { FileViewer(it, items, parent) { shown = null } } }
+    if (choosing) AlertDialog(
+        { choosing = false }, confirmButton = { TextButton({ choosing = false }) { Text("Schließen") } },
+        title = { Text("Welche Datei gehört auch hierher?") },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.testTag("choose-file")) {
+                items(others.size, { others[it].id }) { i ->
+                    val r = others[i]
+                    Row(Modifier.fillMaxWidth().clickable {
+                        repo.edit(r.id, Types.FILE, Files.link(parent)); choosing = false; note = "Verknüpft. Die Datei liegt weiterhin nur einmal in der Dropbox."
+                    }.testTag("use-${r.id}").padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Thumb(r, Modifier.size(56.dp), null)
+                        Column(Modifier.weight(1f)) {
+                            Text(r[K.TITLE], maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("Bei: " + Files.usedBy(items, r).joinToString { it[K.TITLE] }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 /** Vollbild mit Zoom. Zeigt die Vorschau, das Original öffnet eine andere App. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FileViewer(r: Record, close: () -> Unit) = Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+private fun FileViewer(r: Record, items: Map<String, Record>, parent: String? = null, close: () -> Unit) = Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
     val context = LocalContext.current
     val repo = context.repo
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    val uses = remember(items, r) { Files.usedBy(items, r) }
     var askDelete by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize().testTag("viewer")) {
         Column {
@@ -260,6 +293,7 @@ private fun FileViewer(r: Record, close: () -> Unit) = Dialog(close, DialogPrope
             }
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), Arrangement.spacedBy(8.dp)) {
                 r.fields[K.PATH]?.let { Text("Von ${displayName(it.by)}, ${it.t.asLocal().toLocalDate().de()} · ${megabytes(Files.size(r))}") }
+                if (uses.size > 1) Text("Verwendet bei: ${uses.joinToString { it[K.TITLE] }}", Modifier.testTag("uses"), style = MaterialTheme.typography.bodyMedium)
                 if (r[K.UPLOADED] != "1") Text("Noch nicht in der Dropbox.", style = MaterialTheme.typography.bodyMedium)
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -279,11 +313,16 @@ private fun FileViewer(r: Record, close: () -> Unit) = Dialog(close, DialogPrope
             }
         }
     }
+    val several = parent != null && uses.size > 1
     if (askDelete) AlertDialog(
         { askDelete = false },
-        confirmButton = { TextButton({ repo.edit(r.id, r.type, mapOf(K.DELETED to "1")); close() }) { Text("Löschen") } },
+        confirmButton = {
+            if (several) TextButton({ repo.detach(r, parent!!); close() }, Modifier.testTag("detach")) { Text("Nur hier entfernen") }
+            TextButton({ repo.editWithUndo(r, mapOf(K.DELETED to "1"), "In den Papierkorb verschoben"); close() }) { Text(if (uses.size > 1) "Überall löschen" else "Löschen") }
+        },
         dismissButton = { TextButton({ askDelete = false }) { Text("Abbrechen") } },
-        title = { Text("Datei löschen?") }, text = { Text("Sie bleibt 30 Tage im Papierkorb und verschwindet dann auch aus der Dropbox.") },
+        title = { Text(if (several) "Datei entfernen?" else "Datei löschen?") },
+        text = { Text((if (uses.size > 1) "Sie wird bei ${uses.size} Einträgen verwendet: ${uses.joinToString { it[K.TITLE] }}. " else "") + "Gelöschte Dateien bleiben 30 Tage im Papierkorb und verschwinden dann auch aus der Dropbox.") },
     )
 }
 
@@ -304,7 +343,7 @@ fun RecentFiles(items: Map<String, Record>, trash: () -> Unit, all: () -> Unit) 
         if (Files.nearlyFull(items)) Text("Der Speicher ist fast voll. Lösche nicht mehr benötigte Dateien und leere danach den Papierkorb.",
             color = MaterialTheme.colorScheme.error)
     }
-    shown?.let { id -> items[id]?.takeIf { !it.deleted }?.let { FileViewer(it) { shown = null } } }
+    shown?.let { id -> items[id]?.takeIf { !it.deleted }?.let { FileViewer(it, items) { shown = null } } }
 }
 
 /** Was die andere Person in den letzten zwei Wochen hinzugefügt hat. */
@@ -312,7 +351,7 @@ fun RecentFiles(items: Map<String, Record>, trash: () -> Unit, all: () -> Unit) 
 fun LatestFile(items: Map<String, Record>, me: String, open: (Record) -> Unit) {
     val since = System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000
     val r = remember(items) { Files.all(items).firstOrNull { f -> f.fields[K.PATH]?.let { it.t > since && displayName(it.by) != me } == true } } ?: return
-    val parent = items[r[K.PARENT]] ?: return
+    val parent = Files.usedBy(items, r).firstOrNull() ?: return
     Card({ open(parent) }, Modifier.fillMaxWidth().padding(top = 12.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             Thumb(r, Modifier.size(64.dp)) { open(parent) }
@@ -336,6 +375,28 @@ fun FilesScreen(items: Map<String, Record>, close: () -> Unit) {
     }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).padding(horizontal = 16.dp)) {
             if (files.isEmpty()) Text("Noch keine Dateien. Öffne einen Termin, eine Untersuchung, eine Besorgung oder eine Notiz und füge dort Fotos oder PDFs hinzu.")
+            val alike = remember(items) { Files.lookAlikes(items).sumOf { it.size - 1 } }
+            var busy by remember { mutableStateOf(false) }
+            var message by remember { mutableStateOf("") }
+            val repo = LocalContext.current.repo
+            val scope = rememberCoroutineScope()
+            if (alike > 0 && message.isEmpty()) Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), colors = CardDefaults.cardColors(MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.padding(16.dp, 12.dp, 8.dp, 4.dp)) {
+                    Text(if (alike == 1) "1 Datei ist vermutlich doppelt." else "$alike Dateien sind vermutlich doppelt.")
+                    Text("Beim Zusammenführen vergleicht die App den Inhalt. Die Datei bleibt dann einmal und hängt weiter bei allen Einträgen.", style = MaterialTheme.typography.bodyMedium)
+                    TextButton({
+                        busy = true
+                        scope.launch {
+                            message = withContext(Dispatchers.IO) { runCatching { repo.mergeDuplicates() } }.fold(
+                                { if (it == 0) "Keine echten Doppelten gefunden." else if (it == 1) "1 doppelte Datei entfernt." else "$it doppelte Dateien entfernt." },
+                                { "Das hat nicht geklappt. Zum Vergleichen müssen die Dateien geladen werden. Bist du online?" })
+                            busy = false
+                        }
+                    }, Modifier.align(Alignment.End).testTag("merge"), enabled = !busy) { Text("Zusammenführen") }
+                }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (message.isNotEmpty()) Text(message, Modifier.padding(vertical = 8.dp).testTag("merge-result"))
             LazyVerticalGrid(
                 GridCells.Adaptive(150.dp), Modifier.testTag("files"), contentPadding = PaddingValues(vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -343,12 +404,12 @@ fun FilesScreen(items: Map<String, Record>, close: () -> Unit) {
                 items(files, { it.id }) { r ->
                     Column {
                         Thumb(r, Modifier.fillMaxWidth().aspectRatio(1f)) { shown = r.id }
-                        Text(items[r[K.PARENT]]?.get(K.TITLE).orEmpty(), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(Files.usedBy(items, r).joinToString { it[K.TITLE] }, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         r.fields[K.PATH]?.let { Text(it.t.asLocal().toLocalDate().de(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
         }
     }
-    shown?.let { id -> items[id]?.takeIf { !it.deleted }?.let { FileViewer(it) { shown = null } } }
+    shown?.let { id -> items[id]?.takeIf { !it.deleted }?.let { FileViewer(it, items) { shown = null } } }
 }

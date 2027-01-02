@@ -128,7 +128,7 @@ fun SearchScreen(items: Map<String, Record>, open: (Record) -> Unit) {
             if (query.isNotBlank() && hits.isEmpty()) item { Text("Nichts gefunden.", Modifier.padding(top = 16.dp)) }
             items(hits, { it.id }) { r ->
                 // Dateien öffnen den Eintrag, an dem sie hängen.
-                val target = if (r.type == Types.FILE) items[r[K.PARENT]] ?: r else r
+                val target = if (r.type == Types.FILE) Files.usedBy(items, r).firstOrNull() ?: r else r
                 val sub = if (r.type == Types.FILE) "Datei bei: ${target[K.TITLE]}" else listOf(typeLabel(r), r.date()?.de().orEmpty(), r[K.NOTE].lineSequence().first().take(80)).filter { it.isNotBlank() }.joinToString(" · ")
                 RowCard(r[K.TITLE], sub, { open(target) })
             }

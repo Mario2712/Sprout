@@ -28,7 +28,7 @@ object Backup {
     }
 
     private fun visibleFiles(s: Store) = s.records.values.filter { r ->
-        !r.deleted && r[K.REMOVED] != "1" && Files.isValid(r) && s.records[r[K.PARENT]].let { it == null || !it.deleted }
+        !r.deleted && r[K.REMOVED] != "1" && Files.isValid(r) && Files.parents(r).any { s.records[it]?.deleted != true }
     }
 
     /** Liefert die Zahl der Dateien, deren Original nicht mehr zu finden war. */
